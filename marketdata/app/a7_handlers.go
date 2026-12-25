@@ -3,6 +3,7 @@ package app
 import (
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -69,6 +70,13 @@ type MaintenanceGetResult struct {
 	Reports      []MaintenanceReport `json:"reports"`
 }
 
+// redactSecrets masks credential-like substrings before any persistence
+// or echo (07/E7: no token, even inside a diagnostic description).
+func redactSecrets(s string) string {
+	re := regexp.MustCompile(`(?i)(bearer\s+|api[_-]?key\s*[=:]\s*|token\s*[=:]\s*)\S+`)
+	return re.ReplaceAllString(s, "$1***REDACTED***")
+}
+
 func (s *Service) handleMaintenanceReport(actor Actor, params map[string]any) (any, *domain.AppError) {
 	if s.Maintenance == nil {
 		return nil, domain.Unavailable("maintenance_report (no maintenance store)")
@@ -77,7 +85,7 @@ func (s *Service) handleMaintenanceReport(actor Actor, params map[string]any) (a
 	rep := MaintenanceReport{
 		ID: "mrep_" + PayloadHash("maintenance", actor.ID, idem), CapabilityID: paramString(params, "capabilityId"),
 		EvidenceIDs: paramStringList(params, "evidenceIds"), Classification: paramString(params, "classification"),
-		Description: paramString(params, "description"), ActorID: actor.ID, IdempotencyKey: idem,
+		Description: redactSecrets(paramString(params, "description")), ActorID: actor.ID, IdempotencyKey: idem,
 	}
 	if err := s.Maintenance.SaveMaintenanceReport(rep); err != nil {
 		if strings.Contains(err.Error(), "UNIQUE constraint") {

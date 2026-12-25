@@ -116,10 +116,19 @@ func (s *Store) SnapshotBars(snapshotID, seriesID string, r domain.Range) ([]dom
 		if err != nil {
 			return nil, err
 		}
+		// WHY partition pruning (02): read only manifest objects whose
+		// registered time span intersects the requested range; reading
+		// every Parquet object of a 1M-bar series would blow the
+		// interactive chart budget (05).
 		var owner string
-		qerr := s.DB.QueryRow(`SELECT series_id FROM bar_objects WHERE hash=?`, h).Scan(&owner)
+		var startMs, endMs int64
+		qerr := s.DB.QueryRow(`SELECT series_id,start_ms,end_ms FROM bar_objects WHERE hash=?`, h).
+			Scan(&owner, &startMs, &endMs)
 		if qerr != nil || owner != seriesID {
 			continue // raw entry or other series: not part of this read
+		}
+		if endMs <= r.Start.UnixMilli() || startMs >= r.End.UnixMilli() {
+			continue // disjoint partition
 		}
 		bars, err := ReadBarsParquet(bytes.NewReader(data), int64(len(data)))
 		if err != nil {

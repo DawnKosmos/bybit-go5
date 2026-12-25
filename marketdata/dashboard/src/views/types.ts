@@ -1,0 +1,30 @@
+import type { DashboardConfig, Selection } from '../api';
+
+export interface ViewProps { cfg: DashboardConfig; sel: Selection; patch: (p: Partial<Selection>) => void }
+
+export interface InstrumentRow {
+  instrumentId: string; symbol: string; status: string; listingEpoch?: string; version: number;
+}
+export interface CapabilityRow {
+  capabilityId: string; providerId: string; status: string; description?: string;
+}
+export interface JobRow {
+  jobId: string; state: string; kind: string; version: number; created_at?: string;
+  checkpoint?: string; error?: string;
+}
+export interface CatalogRow {
+  hash?: string; artifactId?: string; objectKind?: string; seriesId?: string; nbytes?: number;
+}
+export interface QualityRow {
+  seriesId: string; metricId: string; metricVersion: number; value: string | number | null;
+  unit: string; reason?: string | null;
+}
+export interface DeletePlanData {
+  planId: string; planHash: string; logicalBytes: number; freeableBytes: number;
+  children: string[]; pins: string[]; blocked: string[];
+}
+
+export interface ChartSeries {
+  seriesId: string; unit: string; raster: string; gapMask: string[]; partialMask: string[];
+  provisionalMask: string[]; points: { time: string; open?: string; high?: string; low?: string; close?: string; volume?: string }[];
+}
