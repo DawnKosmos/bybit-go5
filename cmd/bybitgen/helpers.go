@@ -2,44 +2,22 @@ package main
 
 import "strings"
 
-// normalizeParamName trims and removes leading nesting markers.
-// Returns (name, nested) where nested is true if the row appears to describe a nested field.
-func normalizeParamName(s string) (string, bool) {
-	n := strings.TrimSpace(s)
-	if n == "" {
-		return n, false
-	}
-	// Rows like "> coin" or "> collateralSwitch" denote nested fields in docs
-	if strings.HasPrefix(n, ">") {
-		// strip leading '>' and whitespace
-		n = strings.TrimSpace(strings.TrimLeft(n, ">"))
-		return n, true
-	}
-	// Remove leading bullets or dashes
-	for strings.HasPrefix(n, "-") || strings.HasPrefix(n, "•") {
-		n = strings.TrimSpace(n[1:])
-	}
-	// Remove trailing colon
-	n = strings.TrimSuffix(n, ":")
-	return n, false
-}
-
 // normalizeRespName returns the cleaned parameter name and its nesting depth based on leading '>' markers.
 // depth: 0 = top-level, 1 = child ('> field'), 2 = grandchild ('>> field'), etc.
 func normalizeRespName(s string) (string, int) {
-    t := strings.TrimSpace(stripFormatting(s))
-    if t == "" {
-        return "", 0
-    }
-    depth := 0
-    for i := 0; i < len(t) && t[i] == '>'; i++ {
-        depth++
-    }
-    // trim leading '>' and whitespace after them
-    t = strings.TrimSpace(strings.TrimLeft(t, ">"))
-    // Remove trailing colon
-    t = strings.TrimSuffix(t, ":")
-    return t, depth
+	t := strings.TrimSpace(stripFormatting(s))
+	if t == "" {
+		return "", 0
+	}
+	depth := 0
+	for i := 0; i < len(t) && t[i] == '>'; i++ {
+		depth++
+	}
+	// trim leading '>' and whitespace after them
+	t = strings.TrimSpace(strings.TrimLeft(t, ">"))
+	// Remove trailing colon
+	t = strings.TrimSuffix(t, ":")
+	return t, depth
 }
 
 // parseTableRow splits a Markdown table row "| a | b | c |" into cells.
@@ -73,9 +51,12 @@ func parseHTMLTableRow(line string) []string {
 
 // stripFormatting removes simple Markdown formatting like links [text](url) and backticks, and HTML anchor tags.
 func stripFormatting(s string) string {
+	for _, tag := range []string{"<nobr>", "</nobr>", "<code>", "</code>", "<b>", "</b>", "<strong>", "</strong>"} {
+		s = strings.ReplaceAll(s, tag, "")
+	}
 	// remove backticks
 	s = strings.ReplaceAll(s, "`", "")
-	
+
 	// remove HTML anchor tags: <a href="...">text</a>
 	for {
 		start := strings.Index(s, "<a ")
@@ -91,7 +72,7 @@ func stripFormatting(s string) string {
 			break
 		}
 		tagEnd += start + 1
-		
+
 		// Find the closing tag
 		closeStart := strings.Index(s[tagEnd:], "</a>")
 		if closeStart == -1 {
@@ -99,12 +80,12 @@ func stripFormatting(s string) string {
 		}
 		closeStart += tagEnd
 		closeEnd := closeStart + 4
-		
+
 		// Extract the text content between the tags
 		content := s[tagEnd:closeStart]
 		s = s[:start] + content + s[closeEnd:]
 	}
-	
+
 	// remove markdown links: [text](...)
 	for {
 		start := strings.Index(s, "[")
@@ -127,25 +108,6 @@ func cleanComment(s string) string {
 		s = strings.ReplaceAll(s, r, " ")
 	}
 	return strings.Join(strings.Fields(strings.TrimSpace(s)), " ")
-}
-
-// mapType maps docs types to Go types for request params, following old_models style.
-func mapType(t string) string {
-	tt := strings.ToLower(strings.TrimSpace(t))
-	switch tt {
-	case "string", "text":
-		return "string"
-	case "integer", "int", "int32", "int64", "long", "timestamp(ms)", "timestamp":
-		return "int64"
-	case "boolean", "bool":
-		return "bool"
-	case "number", "float", "double", "decimal", "object", "array":
-		// default to string for ambiguous numeric/object types in requests
-		return "string"
-	default:
-		// fallback
-		return "string"
-	}
 }
 
 // toExported converts a param name like "baseCoin" or "base-coin" to an exported Go field name.

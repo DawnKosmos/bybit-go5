@@ -4,82 +4,55 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
-	"github.com/DawnKosmos/bybit-go5/models"
 	"time"
+
+	"github.com/DawnKosmos/bybit-go5/models"
 )
 
-// Authentification copied from github.com/frankrap/bybit-api/
+// Authentication waits for server acceptance and does not log authentication payloads.
 func (s *Stream) Authentication() error {
-	expires := time.Now().UnixMilli() + s.expires
-	req := fmt.Sprintf("GET/realtime%d", expires)
-	sig := hmac.New(sha256.New, []byte(s.a.SecretKey))
-	sig.Write([]byte(req))
-	signature := hex.EncodeToString(sig.Sum(nil))
+	s.operations.Lock()
+	defer s.operations.Unlock()
+	ss, err := s.connectedSession()
+	if err != nil {
+		return err
+	}
+	return s.authenticate(ss)
+}
 
-	return s.Send(models.WsPrivateRequest{
-		ReqId: "auth",
-		Op:    "auth",
-		Args:  []any{s.a.PublicKey, expires, signature},
-	})
+func (s *Stream) authenticate(ss *session) error {
+	if s.a == nil {
+		return errors.New("websocket authentication requires credentials")
+	}
+	expires := time.Now().UnixMilli() + s.expires
+	signature := hmac.New(sha256.New, []byte(s.a.SecretKey))
+	signature.Write([]byte(fmt.Sprintf("GET/realtime%d", expires)))
+	return s.command(ss, "auth", []any{s.a.PublicKey, expires, hex.EncodeToString(signature.Sum(nil))}, nil)
 }
 
 func (s *Stream) Position(fn func(e *models.WsPosition)) error {
 	topic := "position"
-	err := s.Send(models.WsPublicRequest{
-		ReqId: topic,
-		Op:    "subscribe",
-		Args:  []string{topic},
-	})
-
-	StoreFunc(s.sm, s.debugMode, topic, fn)
-	return err
+	return subscribe(s, topic, fn)
 }
 
 func (s *Stream) Execution(fn func(e *models.WsExecution)) error {
 	topic := "execution"
-	err := s.Send(models.WsPublicRequest{
-		ReqId: topic,
-		Op:    "subscribe",
-		Args:  []string{topic},
-	})
-
-	StoreFunc(s.sm, s.debugMode, topic, fn)
-	return err
+	return subscribe(s, topic, fn)
 }
 
 func (s *Stream) Order(fn func(e *models.WsOrder)) error {
 	topic := "order"
-	err := s.Send(models.WsPublicRequest{
-		ReqId: topic,
-		Op:    "subscribe",
-		Args:  []string{topic},
-	})
-
-	StoreFunc(s.sm, s.debugMode, topic, fn)
-	return err
+	return subscribe(s, topic, fn)
 }
 
 func (s *Stream) Wallet(fn func(e *models.WsWallet)) error {
 	topic := "wallet"
-	err := s.Send(models.WsPublicRequest{
-		ReqId: topic,
-		Op:    "subscribe",
-		Args:  []string{topic},
-	})
-
-	StoreFunc(s.sm, s.debugMode, topic, fn)
-	return err
+	return subscribe(s, topic, fn)
 }
 
 func (s *Stream) Greek(fn func(e *models.WsGreek)) error {
 	topic := "greeks"
-	err := s.Send(models.WsPublicRequest{
-		ReqId: topic,
-		Op:    "subscribe",
-		Args:  []string{topic},
-	})
-
-	StoreFunc(s.sm, s.debugMode, topic, fn)
-	return err
+	return subscribe(s, topic, fn)
 }

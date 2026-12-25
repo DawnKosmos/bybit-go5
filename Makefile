@@ -3,6 +3,7 @@
 # Path to the Bybit docs submodule
 SUBMODULE_PATH := libs/bybit-docs
 DOCS_ROOT := $(SUBMODULE_PATH)/docs/v5
+GENERATE_GROUPS ?= order,market
 
 # Initialize the submodule (first-time clone or after fresh checkout)
 submodule-init:
@@ -23,12 +24,18 @@ submodule-status:
 
 # Generate code from docs into models/ and client_*.go files
 generate:
-	go run ./cmd/bybitgen --docs-root=$(DOCS_ROOT) --out-models=models --out-client=.
+	go run ./cmd/bybitgen --docs-root=$(DOCS_ROOT) --out-models=models --out-client=. --groups=$(GENERATE_GROUPS)
 
-# Basic checks (no network tests): vet + build
+# Offline checks; credentialed testnet tests are opt-in
 check:
 	go vet ./...
 	go build ./...
+	go test ./...
 
 # Update docs, regenerate, and run checks
 regen: submodule-update generate check
+
+.PHONY: testnet
+# Requires testnet credentials and explicit order prices/quantity in the environment.
+testnet:
+	BYBIT_TESTNET=1 go test -run '^TestTestnetOrderLifecycle$$' -count=1 -timeout=2m .

@@ -3,103 +3,102 @@ package models
 
 // GET /v5/earn/order
 type GetEarnOrderRequest struct {
-	Category string `url:"category"` // `FlexibleSaving`,`OnChain` **Remarks**: currently, only flexible savings and OnChain is supported
-	OrderId string `url:"orderId,omitempty"` // Order ID either orderId or orderLinkId is **required** if both are passed, make sure they're matched, otherwise returning empty result
+	Category    string `url:"category"`              // `FlexibleSaving`,`OnChain` **Remarks**: currently, only flexible savings and OnChain is supported
+	OrderId     string `url:"orderId,omitempty"`     // Order ID either orderId or orderLinkId is **required** if both are passed, make sure they're matched, otherwise returning empty result
 	OrderLinkId string `url:"orderLinkId,omitempty"` // Order link ID **Remarks**: Always return the latest one if order link id is ever reused when querying by orderLinkId only
 }
 
 type GetEarnOrderResponse struct {
 	List []struct {
-		Coin string `json:"coin"` // Coin name
-		OrderValue string `json:"orderValue"` // amount
-		OrderType string `json:"orderType"` // `Redeem`, `Stake`
-		OrderId string `json:"orderId"` // Order ID
-		OrderLinkId string `json:"orderLinkId"` // Order link ID
-		Status string `json:"status"` // Order status `Success`, `Fail`, `Pending`
-		CreatedAt string `json:"createdAt"` // Order created time, in milliseconds
-		ProductId string `json:"productId"` // Product ID
-		UpdatedAt string `json:"updatedAt"` // Order updated time, in milliseconds
-		SwapOrderValue string `json:"swapOrderValue"` // Swap order value. Only for LST Onchain.
+		Coin               string `json:"coin"`               // Coin name
+		OrderValue         string `json:"orderValue"`         // amount
+		OrderType          string `json:"orderType"`          // `Redeem`, `Stake`
+		OrderId            string `json:"orderId"`            // Order ID
+		OrderLinkId        string `json:"orderLinkId"`        // Order link ID
+		Status             string `json:"status"`             // Order status `Success`, `Fail`, `Pending`
+		CreatedAt          string `json:"createdAt"`          // Order created time, in milliseconds
+		ProductId          string `json:"productId"`          // Product ID
+		UpdatedAt          string `json:"updatedAt"`          // Order updated time, in milliseconds
+		SwapOrderValue     string `json:"swapOrderValue"`     // Swap order value. Only for LST Onchain.
 		EstimateRedeemTime string `json:"estimateRedeemTime"` // Estimate redeem time, in milliseconds. Only for Onchain
-		EstimateStakeTime string `json:"estimateStakeTime"` // Estimate stake time, in milliseconds. Only for Onchain
+		EstimateStakeTime  string `json:"estimateStakeTime"`  // Estimate stake time, in milliseconds. Only for Onchain
 	} `json:"list"`
 }
 
 // GET /v5/earn/position
 type GetEarnPositionRequest struct {
-	Category string `url:"category"` // `FlexibleSaving`,`OnChain`
+	Category  string `url:"category"`            // `FlexibleSaving`,`OnChain`
 	ProductId string `url:"productId,omitempty"` // Product ID
-	Coin string `url:"coin,omitempty"` // Coin name
+	Coin      string `url:"coin,omitempty"`      // Coin name
 }
 
 type GetEarnPositionResponse struct {
 	List []struct {
-		Coin string `json:"coin"` // Coin name
-		ProductId string `json:"productId"` // Product ID
-		Amount string `json:"amount"` // Total staked amount
-		TotalPnl string `json:"totalPnl"` // Return the profit of the current position. Only has value in Onchain non-LST mode
-		ClaimableYield string `json:"claimableYield"` // Yield accrues on an hourly basis and is distributed at 00:30 UTC daily. If you unstake your assets before yield distribution, any undistributed yield will be credited to your account along with your principal. Onchain products do not return values
-		Id string `json:"id"` // Position Id. Only for Onchain
-		Status string `json:"status"` // `Processing`,`Active`. Only for Onchain
-		OrderId string `json:"orderId"` // Order Id. Only for Onchain
-		EstimateRedeemTime string `json:"estimateRedeemTime"` // Estimate redeem time, in milliseconds. Only for Onchain
-		EstimateStakeTime string `json:"estimateStakeTime"` // Estimate stake time, in milliseconds. Only for Onchain
+		Coin                            string `json:"coin"`                            // Coin name
+		ProductId                       string `json:"productId"`                       // Product ID
+		Amount                          string `json:"amount"`                          // Total staked amount
+		TotalPnl                        string `json:"totalPnl"`                        // Return the profit of the current position. Only has value in Onchain non-LST mode
+		ClaimableYield                  string `json:"claimableYield"`                  // Yield accrues on an hourly basis and is distributed at 00:30 UTC daily. If you unstake your assets before yield distribution, any undistributed yield will be credited to your account along with your principal. Onchain products do not return values
+		Id                              string `json:"id"`                              // Position Id. Only for Onchain
+		Status                          string `json:"status"`                          // `Processing`,`Active`. Only for Onchain
+		OrderId                         string `json:"orderId"`                         // Order Id. Only for Onchain
+		EstimateRedeemTime              string `json:"estimateRedeemTime"`              // Estimate redeem time, in milliseconds. Only for Onchain
+		EstimateStakeTime               string `json:"estimateStakeTime"`               // Estimate stake time, in milliseconds. Only for Onchain
 		EstimateInterestCalculationTime string `json:"estimateInterestCalculationTime"` // Estimated Interest accrual time, in milliseconds. Only for Onchain
-		SettlementTime string `json:"settlementTime"` // Settlement time, in milliseconds. Only has value for Onchain `Fixed` product
+		SettlementTime                  string `json:"settlementTime"`                  // Settlement time, in milliseconds. Only has value for Onchain `Fixed` product
 	} `json:"list"`
 }
 
 // GET /v5/earn/product
 type GetEarnProductRequest struct {
-	Category string `url:"category"` // `FlexibleSaving`,`OnChain` **Remarks**: currently, only flexible savings and on chain is supported
-	Coin string `url:"coin,omitempty"` // Coin name, uppercase only
+	Category string `url:"category"`       // `FlexibleSaving`,`OnChain` **Remarks**: currently, only flexible savings and on chain is supported
+	Coin     string `url:"coin,omitempty"` // Coin name, uppercase only
 }
 
 type GetEarnProductResponse struct {
 	List []struct {
-		Category string `json:"category"` // `FlexibleSaving`,`OnChain`
-		EstimateApr string `json:"estimateApr"` // Estimated APR, e.g., `3%`, `4.25%` **Remarks**: 1)The Est. APR provides a dynamic preview of your potential returns, updated every 10 minutes in response to market conditions. 2) Please note that this is an estimate and may differ from the actual APR you will receive. 3) Platform Reward APRs are not shown
-		Coin string `json:"coin"` // Coin name
+		Category       string `json:"category"`       // `FlexibleSaving`,`OnChain`
+		EstimateApr    string `json:"estimateApr"`    // Estimated APR, e.g., `3%`, `4.25%` **Remarks**: 1)The Est. APR provides a dynamic preview of your potential returns, updated every 10 minutes in response to market conditions. 2) Please note that this is an estimate and may differ from the actual APR you will receive. 3) Platform Reward APRs are not shown
+		Coin           string `json:"coin"`           // Coin name
 		MinStakeAmount string `json:"minStakeAmount"` // Minimum stake amount
 		MaxStakeAmount string `json:"maxStakeAmount"` // Maximum stake amount
-		Precision string `json:"precision"` // Amount precision
-		ProductId string `json:"productId"` // Product ID
-		Status string `json:"status"` // `Available`, `NotAvailable`
-		BonusEvents []struct {
-			Apr string `json:"apr"` // Yesterday's Rewards APR
-			Coin string `json:"coin"` // Reward coin
+		Precision      string `json:"precision"`      // Amount precision
+		ProductId      string `json:"productId"`      // Product ID
+		Status         string `json:"status"`         // `Available`, `NotAvailable`
+		BonusEvents    []struct {
+			Apr          string `json:"apr"`          // Yesterday's Rewards APR
+			Coin         string `json:"coin"`         // Reward coin
 			Announcement string `json:"announcement"` // Announcement link
 		} `json:"bonusEvents"`
-		MinRedeemAmount string `json:"minRedeemAmount"` // Minimum redemption amount. Only has value in Onchain LST mode
-		MaxRedeemAmount string `json:"maxRedeemAmount"` // Maximum redemption amount. Only has value in Onchain LST mode
-		Duration string `json:"duration"` // `Fixed`,`Flexible`. Product Type
-		Term int64 `json:"term"` // Unit: Day. Only when duration = `Fixed` for OnChain
-		SwapCoin string `json:"swapCoin"` // swap coin. Only has value in Onchain LST mode
-		SwapCoinPrecision string `json:"swapCoinPrecision"` // swap coin precision. Only has value in Onchain LST mode
-		StakeExchangeRate string `json:"stakeExchangeRate"` // Estimated stake exchange rate. Only has value in Onchain LST mode
-		RedeemExchangeRate string `json:"redeemExchangeRate"` // Estimated redeem exchange rate. Only has value in Onchain LST mode
-		RewardDistributionType string `json:"rewardDistributionType"` // `Simple`: Simple interest, `Compound`: Compound interest, `Other`: LST. Only has value for Onchain
-		RewardIntervalMinute int64 `json:"rewardIntervalMinute"` // Frequency of reward distribution (minutes)
-		RedeemProcessingMinute string `json:"redeemProcessingMinute"` // Estimated redemption minutes
-		StakeTime string `json:"stakeTime"` // Staking on-chain time, in milliseconds
+		MinRedeemAmount         string `json:"minRedeemAmount"`         // Minimum redemption amount. Only has value in Onchain LST mode
+		MaxRedeemAmount         string `json:"maxRedeemAmount"`         // Maximum redemption amount. Only has value in Onchain LST mode
+		Duration                string `json:"duration"`                // `Fixed`,`Flexible`. Product Type
+		Term                    int64  `json:"term"`                    // Unit: Day. Only when duration = `Fixed` for OnChain
+		SwapCoin                string `json:"swapCoin"`                // swap coin. Only has value in Onchain LST mode
+		SwapCoinPrecision       string `json:"swapCoinPrecision"`       // swap coin precision. Only has value in Onchain LST mode
+		StakeExchangeRate       string `json:"stakeExchangeRate"`       // Estimated stake exchange rate. Only has value in Onchain LST mode
+		RedeemExchangeRate      string `json:"redeemExchangeRate"`      // Estimated redeem exchange rate. Only has value in Onchain LST mode
+		RewardDistributionType  string `json:"rewardDistributionType"`  // `Simple`: Simple interest, `Compound`: Compound interest, `Other`: LST. Only has value for Onchain
+		RewardIntervalMinute    int64  `json:"rewardIntervalMinute"`    // Frequency of reward distribution (minutes)
+		RedeemProcessingMinute  string `json:"redeemProcessingMinute"`  // Estimated redemption minutes
+		StakeTime               string `json:"stakeTime"`               // Staking on-chain time, in milliseconds
 		InterestCalculationTime string `json:"interestCalculationTime"` // Interest accrual time, in milliseconds
 	} `json:"list"`
 }
 
 // POST /v5/earn/place-order
 type PostEarnPlaceOrderRequest struct {
-	Category string `json:"category"` // `FlexibleSaving`,`OnChain` **Remarks**: currently, only flexible savings and on chain is supported
-	OrderType string `json:"orderType"` // `Stake`, `Redeem`
-	AccountType string `json:"accountType"` // `FUND`, `UNIFIED`. Onchain only supports FUND
-	Amount string `json:"amount"` // Stake amount needs to satisfy minStake and maxStake Both stake and redeem amount need to satify precision requirement
-	Coin string `json:"coin"` // Coin name
-	ProductId string `json:"productId"` // Product ID
-	OrderLinkId string `json:"orderLinkId"` // Customised order ID, used to prevent from replay support up to 36 characters The same orderLinkId can't be used in 30 mins
+	Category         string `json:"category"`                   // `FlexibleSaving`,`OnChain` **Remarks**: currently, only flexible savings and on chain is supported
+	OrderType        string `json:"orderType"`                  // `Stake`, `Redeem`
+	AccountType      string `json:"accountType"`                // `FUND`, `UNIFIED`. Onchain only supports FUND
+	Amount           string `json:"amount"`                     // Stake amount needs to satisfy minStake and maxStake Both stake and redeem amount need to satify precision requirement
+	Coin             string `json:"coin"`                       // Coin name
+	ProductId        string `json:"productId"`                  // Product ID
+	OrderLinkId      string `json:"orderLinkId"`                // Customised order ID, used to prevent from replay support up to 36 characters The same orderLinkId can't be used in 30 mins
 	RedeemPositionId string `json:"redeemPositionId,omitempty"` // The position ID that the user needs to redeem. Only is required in Onchain non-LST mode
 }
 
 type PostEarnPlaceOrderResponse struct {
-	OrderId string `json:"orderId"` // Order ID
+	OrderId     string `json:"orderId"`     // Order ID
 	OrderLinkId string `json:"orderLinkId"` // Order link ID
 }
-

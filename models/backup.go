@@ -16,4 +16,3 @@ type PostSpotMarginTradeSetPledgeTokenRequest struct {
 type PostSpotMarginTradeSetPledgeTokenResponse struct {
 	// TODO: fill in response fields parsed from docs
 }
-

@@ -1,0 +1,88 @@
+{
+  "source": "libs/bybit-docs/docs/v5/market/instrument.mdx",
+  "type": "GetMarketInstrumentsInfoLinearResponse",
+  "response": {
+    "retCode": 0,
+    "retMsg": "OK",
+    "result": {
+      "category": "linear",
+      "list": [
+        {
+          "symbol": "BIOUSDT",
+          "contractType": "LinearPerpetual",
+          "status": "PreLaunch",
+          "baseCoin": "BIO",
+          "quoteCoin": "USDT",
+          "launchTime": "1735032510000",
+          "deliveryTime": "0",
+          "deliveryFeeRate": "",
+          "priceScale": "4",
+          "leverageFilter": {
+            "minLeverage": "1",
+            "maxLeverage": "5.00",
+            "leverageStep": "0.01"
+          },
+          "priceFilter": {
+            "minPrice": "0.0001",
+            "maxPrice": "1999.9998",
+            "tickSize": "0.0001"
+          },
+          "lotSizeFilter": {
+            "maxOrderQty": "70000",
+            "minOrderQty": "1",
+            "qtyStep": "1",
+            "postOnlyMaxOrderQty": "70000",
+            "maxMktOrderQty": "14000",
+            "minNotionalValue": "5"
+          },
+          "unifiedMarginTrade": true,
+          "fundingInterval": 480,
+          "settleCoin": "USDT",
+          "copyTrading": "none",
+          "upperFundingRate": "0.05",
+          "lowerFundingRate": "-0.05",
+          "isPreListing": true,
+          "preListingInfo": {
+            "curAuctionPhase": "ContinuousTrading",
+            "phases": [
+              {
+                "phase": "CallAuction",
+                "startTime": "1735113600000",
+                "endTime": "1735116600000"
+              },
+              {
+                "phase": "CallAuctionNoCancel",
+                "startTime": "1735116600000",
+                "endTime": "1735116900000"
+              },
+              {
+                "phase": "CrossMatching",
+                "startTime": "1735116900000",
+                "endTime": "1735117200000"
+              },
+              {
+                "phase": "ContinuousTrading",
+                "startTime": "1735117200000",
+                "endTime": ""
+              }
+            ],
+            "auctionFeeInfo": {
+              "auctionFeeRate": "0",
+              "takerFeeRate": "0.001",
+              "makerFeeRate": "0.0004"
+            }
+          },
+          "riskParameters": {
+            "priceLimitRatioX": "0.05",
+            "priceLimitRatioY": "0.1"
+          },
+          "symbolType": "",
+          "tags": []
+        }
+      ],
+      "nextPageCursor": "first%3DBIOUSDT%26last%3DBIOUSDT"
+    },
+    "retExtInfo": {},
+    "time": 1735810114435
+  }
+}

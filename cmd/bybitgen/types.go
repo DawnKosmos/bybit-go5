@@ -5,11 +5,13 @@ import "regexp"
 // Endpoint represents a Bybit API endpoint discovered from docs
 // and the parameters extracted from its Request Parameters table.
 type Endpoint struct {
-	Folder string
-	Method string // GET or POST
-	Path   string // e.g. /v5/position/list
-	Name   string // Go-friendly base name, e.g. GetPositionList
-	Params []Param // request params
+	Folder    string
+	Method    string  // GET or POST
+	Path      string  // e.g. /v5/position/list
+	Name      string  // Go-friendly base name, e.g. GetPositionList
+	Params    []Param // request params
+	ReqNested map[string][]Param
+	Batch     bool // response documentation includes result and retExtInfo envelopes
 
 	// Response schema parsed from "Response Parameters" table
 	// Top-level fields in result object (e.g., category, nextPageCursor, list)
@@ -25,8 +27,8 @@ type Endpoint struct {
 
 // CategoryResponse represents response schema for a specific category
 type CategoryResponse struct {
-	Category   string            // e.g., "linear", "spot", "option"
-	RespTop    []Param          // top-level fields for this category
+	Category   string             // e.g., "linear", "spot", "option"
+	RespTop    []Param            // top-level fields for this category
 	RespNested map[string][]Param // nested fields for this category
 }
 
@@ -46,3 +48,5 @@ var tabItemLine = regexp.MustCompile(`<TabItem\s+value="([^"]+)"\s+label="([^"]+
 
 // tabItemEndLine matches closing TabItem tags
 var tabItemEndLine = regexp.MustCompile(`</TabItem>`)
+
+var apiEndpointLine = regexp.MustCompile(`<APIEndpoint\s+method="(GET|POST)"\s+url="([^"]+)"\s*/>`)

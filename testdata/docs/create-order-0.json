@@ -1,0 +1,15 @@
+{
+  "source": "libs/bybit-docs/docs/v5/order/create-order.mdx",
+  "type": "PostOrderCreateResponse",
+  "batch": false,
+  "response": {
+    "retCode": 0,
+    "retMsg": "OK",
+    "result": {
+      "orderId": "1321003749386327552",
+      "orderLinkId": "spot-test-postonly"
+    },
+    "retExtInfo": {},
+    "time": 1672211918471
+  }
+}

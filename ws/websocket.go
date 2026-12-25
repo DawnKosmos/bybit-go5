@@ -10,8 +10,9 @@ Part of Implementation was inspired by https://github.com/frankrap/deribit-api
 	Docs https://bybit-exchange.github.io/docs/v5/ws/connect
 */
 
-var MAXTRYTIMES = 10000
-var READLIMIT int64 = 32768
+// Legacy defaults; configure before creating streams, or use per-stream Config values.
+var MAXTRYTIMES = 3
+var READLIMIT int64 = 4 << 20
 
 type WsLink int
 

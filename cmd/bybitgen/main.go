@@ -91,6 +91,7 @@ func main() {
 	docsRoot := flag.String("docs-root", "libs/bybit-docs/docs/v5", "Root of Bybit docs v5")
 	outModels := flag.String("out-models", "models", "Output directory for models")
 	outClient := flag.String("out-client", ".", "Output directory for client files (repo root)")
+	groups := flag.String("groups", "", "Comma-separated documentation groups; empty generates all groups")
 	flag.Parse()
 
 	// Ensure models directory exists and write/update base result types.
@@ -106,6 +107,23 @@ func main() {
 		fatalf("scan docs root: %v", err)
 	}
 
+	allFolders := folders
+	if *groups != "" {
+		folders = nil
+		for _, group := range strings.Split(*groups, ",") {
+			group = strings.TrimSpace(group)
+			found := false
+			for _, f := range allFolders {
+				if f == group {
+					found = true
+				}
+			}
+			if !found {
+				fatalf("unknown docs group: %s", group)
+			}
+			folders = append(folders, group)
+		}
+	}
 	all := map[string][]Endpoint{}
 	for _, folder := range folders {
 		endpoints, err := scanEndpoints(filepath.Join(*docsRoot, folder))
@@ -122,17 +140,23 @@ func main() {
 		all[folder] = endpoints
 	}
 
-	// Cleanup stale generated client files (e.g., client_abandon.go)
-	if err := cleanupClientFiles(*outClient, folders); err != nil {
-		fatalf("cleanup client files: %v", err)
-	}
-	// Cleanup stale generated REST models (e.g., abandon.go), while preserving WS files and manual files.
-	if err := cleanupModelsFiles(*outModels, folders); err != nil {
-		fatalf("cleanup models files: %v", err)
-	}
+	if *groups == "" {
+		// Cleanup stale generated client files (e.g., client_abandon.go)
+		if err := cleanupClientFiles(*outClient, allFolders); err != nil {
+			fatalf("cleanup client files: %v", err)
+		}
+		// Cleanup stale generated REST models (e.g., abandon.go), while preserving WS files and manual files.
+		if err := cleanupModelsFiles(*outModels, allFolders); err != nil {
+			fatalf("cleanup models files: %v", err)
+		}
 
+	}
 	// Generate per-folder files
-	for folder, eps := range all {
+	for _, folder := range folders {
+		eps := all[folder]
+		if len(eps) == 0 {
+			continue
+		}
 		sort.Slice(eps, func(i, j int) bool { return eps[i].Name < eps[j].Name })
 		if err := writeModelsFile(*outModels, folder, eps); err != nil {
 			fatalf("write models for %s: %v", folder, err)

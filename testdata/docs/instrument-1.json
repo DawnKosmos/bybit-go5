@@ -1,0 +1,39 @@
+{
+  "source": "libs/bybit-docs/docs/v5/market/instrument.mdx",
+  "type": "GetMarketInstrumentsInfoOptionResponse",
+  "batch": false,
+  "response": {
+    "retCode": 0,
+    "retMsg": "OK",
+    "result": {
+      "category": "option",
+      "nextPageCursor": "",
+      "list": [
+        {
+          "symbol": "BTC-27MAR26-70000-P-USDT",
+          "status": "Trading",
+          "baseCoin": "BTC",
+          "quoteCoin": "USDT",
+          "settleCoin": "USDT",
+          "optionsType": "Put",
+          "launchTime": "1743669649256",
+          "deliveryTime": "1774598400000",
+          "deliveryFeeRate": "0.00015",
+          "priceFilter": {
+            "minPrice": "5",
+            "maxPrice": "1110000",
+            "tickSize": "5"
+          },
+          "lotSizeFilter": {
+            "maxOrderQty": "500",
+            "minOrderQty": "0.01",
+            "qtyStep": "0.01"
+          },
+          "displayName": "BTCUSDT-27MAR26-70000-P"
+        }
+      ]
+    },
+    "retExtInfo": {},
+    "time": 1672712537130
+  }
+}

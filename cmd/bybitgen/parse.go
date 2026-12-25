@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -26,6 +27,7 @@ func scanEndpoints(dir string) ([]Endpoint, error) {
 		}
 		defer f.Close()
 		s := bufio.NewScanner(f)
+		s.Buffer(make([]byte, 4096), 1024*1024)
 		var current *Endpoint
 		inReqTable := false
 		inRespTable := false
@@ -33,19 +35,36 @@ func scanEndpoints(dir string) ([]Endpoint, error) {
 		currentCategory := ""
 		// Maintain a stack of parent names for response nesting. Index = depth.
 		var respPath []string
-		
+		var reqPath []string
+		inCode := false
+
 		for s.Scan() {
 			line := strings.TrimSpace(s.Text())
-			
+			if strings.HasPrefix(line, "```") {
+				inCode = !inCode
+				continue
+			}
+			if inCode {
+				continue
+			}
+			if line == "" {
+				continue
+			}
+
 			// Detect HTTP line
-			if m := httpLine.FindStringSubmatch(line); len(m) == 3 {
+			m := httpLine.FindStringSubmatch(line)
+			if len(m) == 0 {
+				m = apiEndpointLine.FindStringSubmatch(line)
+			}
+			if len(m) == 3 {
 				method := m[1]
 				p := m[2]
 				if strings.HasPrefix(p, "/v5/") {
 					eps = append(eps, Endpoint{
-						Method: method, 
-						Path: p,
+						Method:            method,
+						Path:              p,
 						CategoryResponses: make(map[string]CategoryResponse),
+						ReqNested:         make(map[string][]Param),
 					})
 					current = &eps[len(eps)-1]
 				} else {
@@ -56,16 +75,17 @@ func scanEndpoints(dir string) ([]Endpoint, error) {
 				inTabItem = false
 				currentCategory = ""
 				respPath = nil
+				reqPath = nil
 				continue
 			}
-			
+
 			// Detect TabItem start
 			if m := tabItemLine.FindStringSubmatch(line); len(m) >= 2 {
 				inTabItem = true
 				currentCategory = m[1] // value attribute (e.g., "linear", "spot", "option")
 				continue
 			}
-			
+
 			// Detect TabItem end
 			if tabItemEndLine.MatchString(line) {
 				inTabItem = false
@@ -74,22 +94,28 @@ func scanEndpoints(dir string) ([]Endpoint, error) {
 				respPath = nil
 				continue
 			}
-			
+
 			// Detect start of Request Parameters section
-			if strings.HasPrefix(line, "### ") && strings.Contains(strings.ToLower(line), "request parameters") {
+			if strings.HasPrefix(line, "#") && strings.Contains(strings.ToLower(line), "request parameters") {
 				inReqTable = true
 				inRespTable = false
 				continue
 			}
-			
+
 			// Detect start of Response Parameters section
-			if strings.HasPrefix(line, "### ") && strings.Contains(strings.ToLower(line), "response parameters") {
+			if strings.HasPrefix(line, "#") && strings.Contains(strings.ToLower(line), "response parameters") {
 				inRespTable = true
 				inReqTable = false
 				respPath = nil
 				continue
 			}
-			
+
+			if strings.HasPrefix(line, "#") {
+				inReqTable = false
+				inRespTable = false
+				continue
+			}
+
 			// Detect HTML table headers within TabItems (for category-specific responses)
 			if inTabItem && strings.Contains(strings.ToLower(line), "<th>parameter</th><th>type</th>") {
 				inRespTable = true
@@ -97,7 +123,7 @@ func scanEndpoints(dir string) ([]Endpoint, error) {
 				respPath = nil
 				continue
 			}
-			
+
 			if inReqTable {
 				if !strings.HasPrefix(line, "|") {
 					// end of table
@@ -116,13 +142,9 @@ func scanEndpoints(dir string) ([]Endpoint, error) {
 					continue
 				}
 				rawName := stripFormatting(cells[0])
-				name, nested := normalizeParamName(rawName)
-				if nested {
-					// nested object fields are not modeled at request top-level for now
-					continue
-				}
+				name, depth := normalizeRespName(rawName)
 				// Conservative: skip names containing spaces (usually formatting artifacts)
-				if strings.Contains(name, " ") || name == "" || strings.EqualFold(name, "-") {
+				if strings.Contains(name, " ") || name == "" || strings.EqualFold(name, "parameter") || strings.Trim(name, "-:") == "" {
 					continue
 				}
 				p := Param{
@@ -135,14 +157,23 @@ func scanEndpoints(dir string) ([]Endpoint, error) {
 				if p.Name == "" || strings.EqualFold(p.Name, "-") {
 					continue
 				}
-				current.Params = append(current.Params, p)
-				
+				if depth == 0 {
+					current.Params = append(current.Params, p)
+					reqPath = []string{name}
+				} else if len(reqPath) >= depth {
+					parent := strings.Join(reqPath[:depth], ".")
+					current.ReqNested[parent] = append(current.ReqNested[parent], p)
+					reqPath = append(reqPath[:depth], name)
+				} else {
+					return fmt.Errorf("%s: orphan request field %s", path, name)
+				}
+
 				// Check if this endpoint has a category parameter
 				if p.Name == "category" {
 					current.HasCategoryParam = true
 				}
 			}
-			
+
 			if inRespTable {
 				// Check for end of table (both markdown and HTML tables)
 				if !strings.HasPrefix(line, "|") && !strings.Contains(line, "<td>") && !strings.Contains(line, "</table>") {
@@ -153,21 +184,21 @@ func scanEndpoints(dir string) ([]Endpoint, error) {
 						continue
 					}
 				}
-				
+
 				// Skip non-data rows
 				low := strings.ToLower(line)
 				if strings.Contains(line, ":-----") || strings.Contains(low, "parameter | type") || strings.Contains(low, "parameter|type") ||
-				   strings.Contains(line, "<tr>") || strings.Contains(line, "</tr>") || strings.Contains(line, "<th>") {
+					strings.Contains(line, "<tr>") || strings.Contains(line, "</tr>") || strings.Contains(line, "<th>") {
 					continue
 				}
-				
+
 				if current == nil {
 					continue
 				}
-				
+
 				var cells []string
 				var rawName, typ, comment string
-				
+
 				// Parse HTML table rows or markdown table rows
 				if strings.Contains(line, "<td>") {
 					cells = parseHTMLTableRow(line)
@@ -177,7 +208,7 @@ func scanEndpoints(dir string) ([]Endpoint, error) {
 					// Skip lines that are not table rows
 					continue
 				}
-				
+
 				// Response table typically has 3 columns: name | type | comments
 				if len(cells) < 3 {
 					continue
@@ -186,7 +217,7 @@ func scanEndpoints(dir string) ([]Endpoint, error) {
 				name, depth := normalizeRespName(rawName)
 				typ = strings.ToLower(stripFormatting(cells[1]))
 				comment = strings.TrimSpace(cells[2])
-				if name == "" || strings.EqualFold(name, "-") {
+				if name == "" || strings.EqualFold(name, "-") || strings.EqualFold(name, "parameter") || strings.Trim(name, "-:") == "" {
 					continue
 				}
 				p := Param{
@@ -194,7 +225,7 @@ func scanEndpoints(dir string) ([]Endpoint, error) {
 					Type:    typ,
 					Comment: comment,
 				}
-				
+
 				// If we're inside a TabItem (category-specific response), store in CategoryResponses
 				if inTabItem && currentCategory != "" {
 					if _, exists := current.CategoryResponses[currentCategory]; !exists {
@@ -205,7 +236,7 @@ func scanEndpoints(dir string) ([]Endpoint, error) {
 						}
 					}
 					catResp := current.CategoryResponses[currentCategory]
-					
+
 					if depth == 0 {
 						// top-level
 						catResp.RespTop = append(catResp.RespTop, p)
@@ -227,7 +258,7 @@ func scanEndpoints(dir string) ([]Endpoint, error) {
 					if current.RespNested == nil {
 						current.RespNested = make(map[string][]Param)
 					}
-					
+
 					if depth == 0 {
 						// top-level
 						current.RespTop = append(current.RespTop, p)
@@ -246,7 +277,40 @@ func scanEndpoints(dir string) ([]Endpoint, error) {
 				}
 			}
 		}
-		return nil
+		return s.Err()
 	})
-	return eps, err
+	if err != nil {
+		return nil, err
+	}
+	// The order pre-check page explicitly shares the create-order request schema.
+	var create *Endpoint
+	for i := range eps {
+		if eps[i].Path == "/v5/order/create" {
+			create = &eps[i]
+		}
+	}
+	for i := range eps {
+		ep := &eps[i]
+		if ep.Path == "/v5/order/pre-check" && create != nil {
+			ep.Params = create.Params
+			ep.ReqNested = create.ReqNested
+			ep.HasCategoryParam = create.HasCategoryParam
+		}
+		for _, p := range ep.RespTop {
+			if p.Name == "retExtInfo" {
+				ep.Batch = true
+			}
+		}
+		if ep.Batch {
+			ep.RespTop = ep.RespNested["result"]
+			nested := map[string][]Param{}
+			for key, fields := range ep.RespNested {
+				if strings.HasPrefix(key, "result.") {
+					nested[strings.TrimPrefix(key, "result.")] = fields
+				}
+			}
+			ep.RespNested = nested
+		}
+	}
+	return eps, nil
 }

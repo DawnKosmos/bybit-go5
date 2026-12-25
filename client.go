@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/DawnKosmos/bybit-go5/models"
-	"github.com/google/go-querystring/query"
 	"io"
 	"net/http"
 	"net/url"
+	"time"
+
+	"github.com/DawnKosmos/bybit-go5/models"
+	"github.com/google/go-querystring/query"
 )
 
 const (
@@ -18,8 +20,8 @@ const (
 )
 
 type Account struct {
-	PublicKey string //Only needed for Private Api Calls
-	SecretKey string //Only needed for Private Api Calls
+	PublicKey string
+	SecretKey string
 }
 
 type Client struct {
@@ -29,139 +31,108 @@ type Client struct {
 	isDebug bool
 }
 
-// New Creates a new Bybit Client, Account is Optional but needed for Private Api Calls
+// APIError retains Bybit's error code for callers to distinguish rejected orders.
+type APIError struct {
+	Code    int
+	Message string
+}
+
+func (e *APIError) Error() string { return fmt.Sprintf("bybit error %d: %s", e.Code, e.Message) }
+
 func New(client *http.Client, baseurl string, a *Account, debug bool) (*Client, error) {
-	var c *Client = new(Client)
-	var err error
-	if a != nil {
-		c.a = a
-	}
-	c.isDebug = debug
-	if client == nil {
-		client = http.DefaultClient
-	}
-	c.client = client
-	if baseurl == "" {
-		return nil, errors.New("url can't be empty. Use bybit.URL or bybit.TESTURL")
-	}
-	c.url, err = url.Parse(baseurl)
+	u, err := url.Parse(baseurl)
 	if err != nil {
 		return nil, err
 	}
-	return c, nil
+	if u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+		return nil, errors.New("base URL must be an absolute HTTP(S) URL")
+	}
+	if client == nil {
+		client = &http.Client{Timeout: 15 * time.Second}
+	}
+	return &Client{url: u, a: a, client: client, isDebug: debug}, nil
 }
 
-func (c *Client) GET(path string, queryParameters any, result any) (err error) {
-	// Adds the path to the base Url
-	reqLink, err := c.url.Parse(path)
+func (c *Client) GET(path string, parameters any, result any) error {
+	u, err := c.url.Parse(path)
 	if err != nil {
 		return err
 	}
-	//Adds QueryParameters
-
-	if queryParameters != nil {
-		v, err := query.Values(queryParameters)
+	if parameters != nil {
+		values, err := query.Values(parameters)
 		if err != nil {
 			return err
 		}
-		reqLink.RawQuery = v.Encode()
+		u.RawQuery = values.Encode()
 	}
-
-	// Prepare Get Request
-	req, err := http.NewRequest("GET", reqLink.String(), nil)
+	req, err := http.NewRequest(http.MethodGet, u.String(), nil)
 	if err != nil {
 		return err
 	}
-	if c.a != nil { // Sign Request
+	if c.a != nil {
 		SignGET(c.a, req, req.URL.RawQuery)
 	}
-
-	if c.isDebug {
-		fmt.Println("Get Request", req.URL.String())
-	}
-
-	//Do Request
-	resp, err := c.client.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-
-	//Read Json Body and Unmarshal
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return err
-	}
-	err = json.Unmarshal(body, result)
-	if c.isDebug {
-		fmt.Println(result.(models.ReturnCode).Return())
-	}
-	res, ok := result.(models.ReturnCode)
-	if ok {
-		code, str := res.Return()
-		if code != 0 {
-			err = errors.New(str)
-		}
-	}
-
-	return err
+	return c.do(req, result)
 }
 
-func (c *Client) POST(path string, queryJson any, result any) (err error) {
-	// Adds the path to the base Url
-	reqLink, err := c.url.Parse(path)
+func (c *Client) POST(path string, parameters any, result any) error {
+	u, err := c.url.Parse(path)
 	if err != nil {
 		return err
 	}
-
-	//Parse Struct into Json Byte
-	jsonBody, err := json.Marshal(queryJson)
+	body, err := json.Marshal(parameters)
 	if err != nil {
 		return err
 	}
-
-	req, err := http.NewRequest("POST", reqLink.String(), bytes.NewBuffer(jsonBody))
+	req, err := http.NewRequest(http.MethodPost, u.String(), bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
-
-	if c.a != nil { // Sign Request
-		SignPOST(c.a, req, jsonBody)
+	req.Header.Set("Content-Type", "application/json")
+	if c.a != nil {
+		SignPOST(c.a, req, body)
 	}
+	return c.do(req, result)
+}
 
-	if c.isDebug {
-		fmt.Println("Post Request", req.URL.String())
-	}
-
-	//Do Request
+// do never retries mutations: a timed-out order may already have been accepted.
+func (c *Client) do(req *http.Request, result any) error {
 	resp, err := c.client.Do(req)
 	if err != nil {
 		return err
 	}
-
 	defer resp.Body.Close()
-	if resp.StatusCode >= 400 && resp.StatusCode < 405 {
-		return fmt.Errorf("Error Code received: %d", resp.StatusCode)
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return fmt.Errorf("bybit HTTP status %d", resp.StatusCode)
 	}
-
-	//Read Json Body and Unmarshal
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return err
 	}
-
-	err = json.Unmarshal(body, result)
-	if c.isDebug {
-		fmt.Println(result.(models.ReturnCode).Return())
-	}
-
-	res, ok := result.(models.ReturnCode)
-	if ok {
-		code, str := res.Return()
-		if code != 0 {
-			err = errors.New(str)
+	// Rejected requests can carry a result of a different shape from success.
+	if _, ok := result.(models.ReturnCode); ok {
+		var envelope struct {
+			Code    int    `json:"retCode"`
+			Message string `json:"retMsg"`
+		}
+		if err := json.Unmarshal(body, &envelope); err != nil {
+			return fmt.Errorf("decode bybit response: %w", err)
+		}
+		if envelope.Code != 0 {
+			return &APIError{Code: envelope.Code, Message: envelope.Message}
 		}
 	}
-
-	return err
+	if err := json.Unmarshal(body, result); err != nil {
+		return fmt.Errorf("decode bybit response: %w", err)
+	}
+	if response, ok := result.(models.ReturnCode); ok {
+		code, message := response.Return()
+		if c.isDebug {
+			fmt.Printf("Bybit %s %s: %d %s\n", req.Method, req.URL.Path, code, message)
+		}
+		if code != 0 {
+			return &APIError{Code: code, Message: message}
+		}
+	}
+	return nil
 }

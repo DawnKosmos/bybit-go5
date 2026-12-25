@@ -41,4 +41,3 @@ type WsPong struct {
 	ConnId  string `json:"conn_id"`
 	Op      string `json:"op"`
 }
-
