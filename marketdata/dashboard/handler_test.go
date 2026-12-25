@@ -32,6 +32,26 @@ func TestEmbeddedHandlerBasePathAndCSP(t *testing.T) {
 	if !strings.Contains(string(body), `src="./assets/`) {
 		t.Fatalf("relative asset base required for arbitrary mount path: %s", body)
 	}
+	// WHY: auto-mount must call /api/v1 even under /ui/ (relative ./api
+	// would resolve to /ui/api/v1 and fail); no inline script for CSP.
+	if !strings.Contains(string(body), `data-api-base=""`) {
+		t.Fatalf("root API base attribute missing: %s", body)
+	}
+	custom, err := dashboard.NewHandlerWithOptions("/ui/", dashboard.Options{
+		APIBase: "/tenant", CSRFToken: "tok_123",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cr := httptest.NewRecorder()
+	custom.ServeHTTP(cr, httptest.NewRequest(http.MethodGet, "/ui/", nil))
+	cbody := cr.Body.String()
+	if !strings.Contains(cbody, `data-api-base="/tenant"`) || !strings.Contains(cbody, `name="md-csrf" content="tok_123"`) {
+		t.Fatalf("custom options missing: %s", cbody)
+	}
+	if strings.Contains(string(body), "<script>") {
+		t.Fatal("inline script forbidden under CSP script-src 'self'")
+	}
 	// Deep link still serves index, never an arbitrary file.
 	deep, err := http.Get(srv.URL + "/ui/analysis/chart")
 	if err != nil {

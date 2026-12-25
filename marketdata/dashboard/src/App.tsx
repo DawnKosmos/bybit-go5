@@ -26,7 +26,7 @@ type ViewID = (typeof views)[number]['id'];
 
 function Shell({ cfg }: { cfg: DashboardConfig }) {
   const [view, setView] = useState<ViewID>('sources');
-  const [sel, setSel] = useState<Selection>(defaultSelection);
+  const [sel, setSel] = useState<Selection>({ ...defaultSelection, ...cfg.initialSelection });
   const [jobsOpen, setJobsOpen] = useState(false);
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const patch = (p: Partial<Selection>) => {

@@ -49,7 +49,7 @@ werden erst beim Öffnen geladen; 215/320-px-Layout mit Drawer unter
 | E5 Verwaltung | `TestE5Verwaltung`, `TestDeletePreviewBlockedAndConfirmGated`, `TestDeletionAndRestartMatrix`: Pin/Kind blockiert, geänderte Referenz → STALE_PLAN, freigestellter Fall übersteht Neustart, Wiederabruf plant Lücke | PASS (simulierter Operator) | BLOCKED (echte OS-Betreiberidentität fehlt, 09 R3) |
 | E6 Datenzeit | `TestE6Datenzeit`, `TestCurateMLNoFutureAndParquet`: Schaltjahr/Monatswechsel/Listing, offene letzte Kerze ausgeschlossen, späte Revision, Label über Splitgrenze und `labelAsOf` ausgeschlossen, keine Zukunftsfeatures | PASS | NOT_RUN |
 | E7 Betrieb | `TestE7BetriebAndRedaction`, A2-Crashmatrix, `readVerified`: beschädigte CAS-Partition fail-closed (SHA-256), Retry/Limit sichtbar, keine Secrets in Antwort/Audit/Diagnose (`redactSecrets`) | PASS offline | NOT_RUN (Sequenzbruch-/Resync-Buch ist B1-Streamvertrag) |
-| E8 Bestandsschutz | **E8a** `TestE8aRootBuildAndExamples`: Root-Build grün, Root-Diff leer, Baseline-Kompilierfehler unverändert. **E8b** Legacy-CSV: `BLOCKED` (kein Verbraucher, 09 R3). **E8c** `TestE8cMillionBarMeasurementAndNoProviderTraffic` + `A8-messbericht.md`: 1 Mio. echte Bars, 10.000 Katalogeinträge, 30 Warmläufe, kein Providerverkehr | E8a PASS, E8b BLOCKED, E8c Server PASS / Browser NOT_RUN | Legacy BLOCKED, Browser-Messung NOT_RUN |
+| E8 Bestandsschutz | **E8a** `TestE8aRootBuildAndExamples`: Root-Build grün, Root-Diff leer, Baseline-Kompilierfehler unverändert. **E8b** Legacy-CSV: `BLOCKED` (kein Verbraucher, 09 R3). **E8c** `TestE8cMillionBarMeasurementAndNoProviderTraffic` (Serverzeit) + `TestE8cBrowserVisibleMeasurement` (sichtbare Chromium-Fahrt, `E8C_BROWSER=1`) + `A8-messbericht.md`: 1 Mio. echte Bars, 100 Instrumentoptionen, 10.000 Katalogeinträge, 30 warme Läufe je Messung, kein Providerverkehr | E8a PASS, E8b BLOCKED, E8c PASS (Server + Browser) | Legacy BLOCKED |
 
 ## Messung und ehrliche Restgrenzen
 
@@ -58,10 +58,18 @@ werden erst beim Öffnen geladen; 215/320-px-Layout mit Drawer unter
   Nach Partition-Pruning und 10.000-Bars-Partitionen (bei unverändert
   1 Mio. Bars) Chart-p95 176,74 ms (< 500 ms), Katalog-p95 16,20 ms.
   Rohmesswerte und Methode in `A8-messbericht.md`.
-- Browser-Rendering p95 < 500 ms, lokale Auswahlreaktion < 100 ms,
-  Kaltstart < 2 s und zehn Mount/Unmount-Zyklen: **NOT_RUN** (kein
-  Headless-Browser in der Abnahmeumgebung). Die UI-Leistungsabnahme
-  bleibt offen; Schwellen wurden nicht gesenkt.
+- Sichtbare Browserfahrt (Chromium 159, `DISPLAY=:0`, kein `--headless`,
+  CDP-Klickweg): Kaltstart 64,20 ms (< 2000 ms), Chartwechsel-p95
+  44,20 ms (< 500 ms, erster Wechsel inkl. Lazy-Ladung 594,80 ms),
+  lokale Auswahl-p95 47,80 ms (< 100 ms), zehn Mount/Unmount-Zyklen
+  ohne Canvas-/Root-/Intervall-Reste, 26 Anfragen ohne Fremdaufrufe
+  oder Console-Fehler. Schwellen unverändert; Rohwerte in
+  `A8-messbericht.md`. Die Fahrt fand drei echte Integrationsdefekte
+  (API-Basis unter `/ui/` löste auf `/ui/api/v1` statt `/api/v1` auf,
+  CSRF-Token erreichte die UI nicht, kein UI-Pfad setzte `snapshotId`
+  für den Chart); alle drei sind behoben und durch Handler-Tests
+  abgesichert (inertes `data-api-base`/`md-csrf`-Markup statt Inline-
+  Script, `initialSelection` per Mount-Konfig/Deep-Link-Allowlist).
 - Live-Provider, B1-Streams, B2 zweiter Provider und Legacy-CSV bleiben
   gesondert freizugeben. Gesamtstatus daher nicht „PASS“, sondern
   offline bestanden mit benannten BLOCKED/NOT_RUN-Pfaden (06 §Abnahmestatus).

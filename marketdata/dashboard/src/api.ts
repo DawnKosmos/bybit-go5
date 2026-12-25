@@ -29,6 +29,10 @@ export interface DashboardConfig {
   actorId: string;
   theme?: 'dark' | 'light';
   session?: string;
+  csrfToken?: string;
+  // WHY mount config: embedders supply an initial selection (e.g. deep link
+  // to an existing snapshot) without adding a fachliche API operation (05).
+  initialSelection?: Partial<Selection>;
 }
 
 export interface Selection {
@@ -75,6 +79,7 @@ export async function call<T>(
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
+      ...(cfg.csrfToken ? { 'X-CSRF-Token': cfg.csrfToken } : {}),
       ...(cfg.session ? { Authorization: `Bearer ${cfg.session}` } : {}),
     },
     body: JSON.stringify(params),
