@@ -40,6 +40,31 @@ erlaubte Zugänge.
   Strings): Mapping sperrt mit benanntem Row-Fehler, alte Snapshots
   bleiben lesbar, kein Runden und kein stiller Typwechsel.
 
+## B1-Familien (2026-12-25)
+
+- **Bedient (offline + live):** Spot/Linear/Inverse-PT1M-Bars,
+  Recent-Trades (Spot/Linear), Ticker-Quotes (Spot/Linear),
+  Orderbook-Snapshots (Spot/Linear), Mark/Index/Premium-Klines
+  (Linear), Funding-History und Open Interest (Linear) sowie
+  Spot-Buch-/Trade-Streams mit Sequenz-Reducer (`stream.go`,
+  `tradefeed.go`). Status je Zeile in `inventory_served.go`
+  (`liveEvidence`); Korrektheit: `families_test.go`,
+  `stream_test.go`.
+- **Live-Probe (erneut ausführbar):** `BYBIT_LIVE=1 go test
+  ./providers/bybit/ -run TestB1LiveProbes -count=1 -v` (je Familie
+  getrennt benannt) und `-run TestB1LiveStreamBreakReconnectReplay`
+  (Bruch → Resync/Replay). Nur öffentliche Marktdaten, kein Key.
+- **Bekannte Fallen:** generiertes Orderbook-Modell kann Wire-Arrays
+  (`[["preis","größe"]]`) nicht dekodieren → Roh-Parse in
+  `rest_quotes.go`; generiertes WS-Orderbook-Modell verwirft `u` →
+  eigener Wire-Parse in `stream.go`; Go-JSON faltet `S`/`s` (Side vs.
+  Symbol) → explizites Symbol-Feld im Trade-Wire-Struct, Fixture in
+  Live-Key-Reihenfolge (`S` vor `s`) als Regressionsschutz.
+- **Offen bleibt:** alle übrigen dokumentierten Zeilen
+  (Optionen, Liquidationen, Versicherungs-/Risiko-/Ratio-Endpunkte,
+  Spread, Margin, übrige Streams u. a.) als `dokumentiert-offen`;
+  keine Gesamtfreigabe bei Restlücken (06 B1).
+
 ## Nach separat beauftragter Korrektur
 
 Alten Fehlerfall **und** neue Probe wiederholen, aktualisierte

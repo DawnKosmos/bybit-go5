@@ -30,6 +30,17 @@ const (
 type Adapter struct {
 	BaseURL string
 	Now     func() time.Time
+	// Category selects the kline product type. WHY empty=spot: existing
+	// constructions keep working, while B1 derivatives bars (linear/
+	// inverse) reuse the identical kline contract via Category:"linear".
+	Category string
+}
+
+func (a *Adapter) category() string {
+	if a.Category == "" {
+		return "spot"
+	}
+	return a.Category
 }
 
 func (a *Adapter) now() time.Time {
@@ -76,7 +87,7 @@ func (a *Adapter) FetchSpotKlinePage(ctx context.Context, seriesID, symbol strin
 		return page, err
 	}
 	resp, err := cl.GetMarketKline(models.GetMarketKlineRequest{
-		Category: "spot",
+		Category: a.category(),
 		Symbol:   symbol,
 		Interval: "1",
 		Start:    start.UnixMilli(),

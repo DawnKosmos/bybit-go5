@@ -138,21 +138,29 @@ func TestSpotInstrumentsAndInventory(t *testing.T) {
 	if len(rows) < 50 {
 		t.Fatalf("inventory rows=%d (pinned tree expected)", len(rows))
 	}
+	// B1 (2026-12-25): 16 served rows (A3 spot bars + 15 B1 specs), each
+	// live-probed per family; all document rows stay live NOT_RUN.
 	impl := 0
 	for _, r := range rows {
 		if r.Implementation == "offline-bedient" {
 			impl++
-			if r.CapabilityID != SpotBarsCapabilityID || r.LiveStatus != "NOT_RUN" {
-				t.Fatalf("implemented row malformed: %+v", r)
+			if r.LiveStatus != LiveStatusPass {
+				t.Fatalf("served row must carry live evidence: %+v", r)
+			}
+			if liveEvidence[r.CapabilityID] == "" {
+				t.Fatalf("served row without live evidence id: %+v", r)
 			}
 		}
 	}
-	if impl != 1 {
-		t.Fatalf("exactly one offline-bedient row expected, got %d", impl)
+	if impl != 16 {
+		t.Fatalf("16 offline-bedient rows expected (spot bars + 15 B1), got %d", impl)
 	}
 	counts := InventoryCounts(rows)
-	if counts["live:NOT_RUN"] != len(rows) {
-		t.Fatalf("all rows must show live NOT_RUN: %v", counts)
+	if counts["live:PASS"] != 16 {
+		t.Fatalf("16 live-PASS rows expected: %v", counts)
+	}
+	if counts["live:NOT_RUN"] != len(rows)-16 {
+		t.Fatalf("unserved rows must stay live NOT_RUN: %v", counts)
 	}
 	t.Logf("inventory rows=%d counts=%v", len(rows), counts)
 }

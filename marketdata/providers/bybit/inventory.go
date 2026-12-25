@@ -58,7 +58,9 @@ func BuildInventory(docsRoot, documentStand string) ([]CapabilityRow, error) {
 	if err != nil {
 		return nil, err
 	}
-	// The one A3 implementation: spot bars PT1M via GET /v5/market/kline.
+	// The A3 implementation: spot bars PT1M via GET /v5/market/kline.
+	// WHY live status from the registry: B1 probed it live (see
+	// inventory_served.go); the row stays truthful without a second code path.
 	rows = append(rows, CapabilityRow{
 		CapabilityID:   SpotBarsCapabilityID,
 		Family:         "market",
@@ -67,10 +69,12 @@ func BuildInventory(docsRoot, documentStand string) ([]CapabilityRow, error) {
 		DocumentPath:   "market/kline.mdx",
 		DocumentStand:  documentStand,
 		Implementation: "offline-bedient",
-		LiveStatus:     "NOT_RUN",
+		LiveStatus:     liveStatus(SpotBarsCapabilityID),
 		EvidenceID:     "a3-local-httptest-fixture",
-		Notes:          "GET /v5/market/kline category=spot interval=1; live probe is a separate gate (B1)",
+		Notes:          "GET /v5/market/kline category=spot interval=1; live probe B1 2026-12-25 (see liveEvidence)",
 	})
+	// B1 served families (Bars/Trades/Quotes/Buch/Derivate + streams).
+	rows = append(rows, servedRows(documentStand)...)
 	sort.Slice(rows, func(i, j int) bool { return rows[i].CapabilityID < rows[j].CapabilityID })
 	return rows, nil
 }
