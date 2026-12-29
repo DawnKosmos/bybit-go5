@@ -48,9 +48,14 @@ body { font: 13px/1.45 ui-sans-serif, system-ui, -apple-system, sans-serif; }
    flex-wrap collapsed to one stretched line when maximized. */
 .md-top { grid-column: 2 / 4; padding: 8px 12px; display: flex; flex-direction: column; flex-wrap: nowrap; gap: 8px; align-items: stretch; }
 .md-top-row { display: flex; gap: 12px; align-items: center; }
-.md-main { grid-column: 2; overflow: auto; padding: 12px; min-width: 0; }
+.md-main { grid-column: 2; overflow: auto; padding: 12px; min-width: 0; min-height: 0; }
 .md-inspector { grid-column: 3; overflow: auto; padding: 12px; }
-.md-jobs { grid-column: 2 / 4; }
+/* WHY bounded footer (Sebastian screenshot, 2026-12-29): the expanded
+   job bar previously overflowed the viewport and its rows were clipped
+   at the bottom edge, unreadable. Cap its height and scroll inside the
+   footer itself; min-height:0 on the main row lets the grid shrink the
+   main area instead of pushing the footer out of the window. */
+.md-jobs { grid-column: 2 / 4; max-height: 48vh; overflow: auto; padding: 8px; }
 .md-btn { background: var(--surface-2); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 4px 10px; cursor: pointer; }
 .md-btn[aria-current='page'] { border-color: var(--active); color: var(--active); }
 .md-btn:disabled { opacity: 0.45; cursor: not-allowed; }

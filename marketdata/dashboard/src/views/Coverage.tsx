@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { DataTable, StateBox, useOp, UtcRangePicker } from '../components/Common';
-import { selectionParts, call } from '../api';
+import { call } from '../api';
 import type { JobRow, ViewProps } from './types';
 
 interface CoverageData {
@@ -12,8 +12,13 @@ interface PlanData { planId: string; planHash: string; estimatedBytes?: number; 
 // Abdeckung und Abruf (05): two tracks (source/stock), hatching for
 // unchecked, plan with savings/requests/exclusions, separate modes.
 export function CoverageView({ cfg, sel, patch }: ViewProps) {
+  // WHY no selectionParts here: coverage_get/fetch_plan schemas accept
+  // only seriesIds+range+discoveryVersion(+mode/budget); timeAxis/raster
+  // are rejected as unknown fields (verified live 2026-12-29). Those two
+  // fields belong to the analysis ops (chart/indicator), not coverage.
+  const range = { start: sel.rangeStart, end: sel.rangeEnd };
   const cov = useOp<CoverageData>(cfg, sel, 'coverage_get', {
-    seriesIds: sel.seriesId ? [sel.seriesId] : [], discoveryVersion: 'local', ...selectionParts(sel),
+    seriesIds: sel.seriesId ? [sel.seriesId] : [], discoveryVersion: 'local', range,
   }, Boolean(sel.seriesId));
   const [mode, setMode] = useState<'history' | 'backfill' | 'live'>('history');
   const [plan, setPlan] = useState<PlanData | null>(null);
@@ -22,7 +27,7 @@ export function CoverageView({ cfg, sel, patch }: ViewProps) {
     setErr(''); setPlan(null);
     try {
       const res = await call<PlanData>(cfg, 'fetch_plan', {
-        seriesIds: [sel.seriesId], ...selectionParts(sel), discoveryVersion: 'local',
+        seriesIds: [sel.seriesId], range, discoveryVersion: 'local',
         mode, budget: { maxRequests: 100, maxBytes: 536870912 },
       });
       setPlan(res);
@@ -80,10 +85,13 @@ export function JobsView({ cfg, sel }: ViewProps) {
       <div className="md-label">Jobs · {jobs.data?.items.length ?? 0} Einträge</div>
       {actionErr && <div className="md-err" role="alert">{actionErr}</div>}
       <StateBox query={jobs} empty={!jobs.data?.items.length} />
-      <DataTable<JobRow> rows={jobs.data?.items ?? []} columns={[
-        { key: 'id', header: 'Job', render: (r) => r.jobId },
-        { key: 'state', header: 'Phase', render: (r) => <span className={r.state === 'failed' ? 'md-err' : r.state === 'succeeded' ? '' : 'md-warn'}>{r.state}</span> },
-        { key: 'checkpoint', header: 'Checkpoint', render: (r) => r.checkpoint ?? '—' },
+      {/* WHY height 200 + wide id/checkpoint columns: this table also
+          renders inside the bottom job bar; the default 360px height
+          overflowed the viewport and clipped the rows (2026-12-29). */}
+      <DataTable<JobRow> rows={jobs.data?.items ?? []} height={200} columns={[
+        { key: 'id', header: 'Job', render: (r) => r.jobId, width: 300 },
+        { key: 'state', header: 'Phase', render: (r) => <span className={r.state === 'failed' ? 'md-err' : r.state === 'succeeded' ? '' : 'md-warn'}>{r.state}</span>, width: 110 },
+        { key: 'checkpoint', header: 'Checkpoint', render: (r) => r.checkpoint ?? '—', width: 210 },
         { key: 'error', header: 'Fehler', render: (r) => r.error ?? '—', width: 240 },
         { key: 'ctrl', header: 'Aktion', render: (r) => (
           <span style={{ display: 'inline-flex', gap: 4 }}>

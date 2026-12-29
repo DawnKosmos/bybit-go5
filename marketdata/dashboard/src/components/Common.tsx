@@ -61,8 +61,12 @@ export function DataTable<T>({ rows, columns, height = 360 }: { rows: T[]; colum
           return (
             <div key={vi.key} style={{ position: 'absolute', top: vi.start, left: 0, width: '100%', display: 'flex',
               borderBottom: '1px solid var(--line)', height: vi.size, alignItems: 'center' }}>
+              {/* WHY nowrap on cells below: long unbroken values (job ids,
+                  checkpoint timestamps) otherwise wrap to a second line
+                  that the fixed 32px row height clips half-way
+                  (Sebastian screenshot, 2026-12-29); ellipsis applies on x. */}
               {columns.map((c) => (
-                <div key={c.key} style={{ width: c.width ?? 160, flexShrink: 0, padding: '0 8px', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                <div key={c.key} style={{ width: c.width ?? 160, flexShrink: 0, padding: '0 8px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {c.render(row)}
                 </div>
               ))}
