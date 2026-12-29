@@ -1,0 +1,42 @@
+import { fieldLogicalName, type FieldInfo, type PresenceEntry } from './model';
+
+// Felddefinition und tatsächliche Belegung getrennt anzeigen (plan
+// §4.1): definition comes from fields_list (provider catalog), presence
+// from quality_get per resolved snapshot. No proof renders as
+// "unbekannt" instead of inventing a reason.
+export function FieldPresence({
+  fields, presence, loading, error,
+}: {
+  fields: FieldInfo[];
+  presence: PresenceEntry[];
+  loading: boolean;
+  error?: string;
+}) {
+  return (
+    <div style={{ display: 'grid', gap: 4 }}>
+      <div className="md-label">Felddefinition und Belegung</div>
+      {loading && <div className="md-label" role="status">Belegung wird geladen …</div>}
+      {error && <div className="md-err" role="alert">Feld-Belegung: {error}</div>}
+      <div style={{ display: 'grid', gap: 2 }}>
+        {fields.map((f) => {
+          const name = fieldLogicalName(f.fieldId);
+          const p = presence.find((x) => x.field === name);
+          const tone = p?.state === 'missing' ? 'md-err'
+            : p?.state === 'present' ? '' : 'md-warn';
+          return (
+            <div key={f.fieldId} style={{ display: 'flex', gap: 8, alignItems: 'baseline', flexWrap: 'wrap' }}>
+              <span className="md-value tabular" style={{ minWidth: 84 }}>{name}</span>
+              <span className="md-label" style={{ textTransform: 'none' }}>
+                {f.unit} · {f.status} · {f.path}
+              </span>
+              <span className={tone}>Belegung: {p?.text ?? 'unbekannt'}</span>
+            </div>
+          );
+        })}
+        {fields.length === 0 && !loading && !error && (
+          <div className="md-warn">Keine Felddefinitionen erhalten — Belegung unbekannt.</div>
+        )}
+      </div>
+    </div>
+  );
+}

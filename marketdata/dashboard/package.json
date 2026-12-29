@@ -6,7 +6,8 @@
   "description": "Local static dashboard for the marketdata module (05 contract)",
   "scripts": {
     "build": "tsc --noEmit && vite build",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "node --test tests/"
   },
   "dependencies": {
     "@radix-ui/react-dialog": "1.1.23",

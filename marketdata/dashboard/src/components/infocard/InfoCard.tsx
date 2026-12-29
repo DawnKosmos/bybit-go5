@@ -1,0 +1,176 @@
+import { useQueries, useQuery } from '@tanstack/react-query';
+import { useEffect, useMemo, useState } from 'react';
+import { ApiError, call, type DashboardConfig, type Selection } from '../../api';
+import type { InstrumentRow } from '../../views/types';
+import { StateBox, UtcRangePicker } from '../Common';
+import { FieldPresence } from './FieldPresence';
+import { StockBar } from './StockBar';
+import {
+  aggregatePresence, fieldLogicalName, formatUtc, resolveSnapshots,
+  type CoverageItem, type FieldInfo, type QualityRow, type SnapshotInfo,
+} from './model';
+
+export interface InfoCardProps {
+  cfg: DashboardConfig;
+  sel: Selection;
+  patch: (p: Partial<Selection>) => void;
+  instrument: InstrumentRow;
+  capabilityId: string;
+  onClose: () => void;
+}
+
+function errLabel(e: unknown): string {
+  if (e instanceof ApiError) return `${e.code}: ${e.message}`;
+  return e instanceof Error ? e.message : String(e);
+}
+
+// Instrument-Infokarte (download-infokarte-plan §4/§4.1/§7): the single
+// open card replaces the instrument row. Metadata, UTC range picker
+// (single truth sel.rangeStart/End), stock bar, snapshot resolution and
+// field definition vs. presence; Phase 3 actions mount below.
+export function InfoCard({ cfg, sel, patch, instrument, capabilityId, onClose }: InfoCardProps) {
+  const seriesId = instrument.instrumentId;
+  const range = { start: sel.rangeStart, end: sel.rangeEnd };
+  const [snapChoice, setSnapChoice] = useState('latest');
+
+  const snapshots = useQuery({
+    queryKey: ['infocard', cfg.actorId, 'snapshots_list', seriesId],
+    staleTime: 0,
+    queryFn: ({ signal }) => call<{ items: SnapshotInfo[] }>(
+      cfg, 'snapshots_list', { seriesId }, signal),
+  });
+  const cov = useQuery({
+    queryKey: ['infocard', cfg.actorId, 'coverage_get', seriesId, range.start, range.end],
+    staleTime: 0,
+    queryFn: ({ signal }) => call<{ items: CoverageItem[] }>(cfg, 'coverage_get', {
+      seriesIds: [seriesId], discoveryVersion: 'local', range,
+    }, signal),
+  });
+  const fields = useQuery({
+    queryKey: ['infocard', cfg.actorId, 'fields_list', capabilityId],
+    staleTime: 0,
+    queryFn: ({ signal }) => call<{ items: FieldInfo[] }>(cfg, 'fields_list', {
+      capabilityId, discoveryVersion: 'local',
+    }, signal),
+  });
+
+  const snapItems = useMemo(() => snapshots.data?.items ?? [], [snapshots.data]);
+  const resolved = useMemo(
+    () => resolveSnapshots(snapItems, range.start, range.end, snapChoice),
+    [snapItems, range.start, range.end, snapChoice],
+  );
+  const pinnedId = resolved.ids.length > 0 && resolved.primary ? resolved.primary.snapshotId : '';
+
+  // Keep global selection truthful for Chart/Analysis (single truth): the
+  // card's resolved stand becomes sel.snapshotId. WHY only after the list
+  // loaded: an initial deep-link snapshotId must not be wiped while the
+  // list request is still pending.
+  useEffect(() => {
+    if (!snapshots.isSuccess) return;
+    if (pinnedId !== sel.snapshotId) patch({ snapshotId: pinnedId });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [snapshots.isSuccess, pinnedId, sel.snapshotId]);
+
+  const catalog = useMemo(() => fields.data?.items ?? [], [fields.data]);
+  const fieldNames = useMemo(
+    () => catalog.map((f) => fieldLogicalName(f.fieldId)).slice(0, 12),
+    [catalog],
+  );
+  const namesKey = fieldNames.join(',');
+  const quality = useQueries({
+    queries: resolved.ids.map((id) => ({
+      queryKey: ['infocard', cfg.actorId, 'quality_get', seriesId, id, range.start, range.end, namesKey] as const,
+      enabled: fieldNames.length > 0,
+      staleTime: 0,
+      queryFn: ({ signal }: { signal: AbortSignal }) => call<{ rows: QualityRow[] }>(cfg, 'quality_get', {
+        snapshotId: id, seriesIds: [seriesId], range, timeAxis: 'event',
+        metricIds: ['field-missing'], fieldIds: fieldNames, groupBy: 'series',
+      }, signal),
+    })),
+  });
+  const qualityRows = quality.map((q) => q.data?.rows ?? []);
+  const presence = aggregatePresence(qualityRows, fieldNames);
+  // WHY guard on fieldNames: disabled useQueries entries stay
+  // isPending=true forever and would freeze the loading label.
+  const qPending = fieldNames.length > 0 && quality.some((q) => q.isPending);
+  const qError = quality.find((q) => q.error)?.error;
+
+  const coverageItem = cov.data?.items[0];
+  const standText = snapshots.isPending ? 'Laden …' : resolved.primary
+    ? `${resolved.mode === 'latest' && resolved.ids.length > 1
+      ? `${resolved.ids.length} Abschnitte · ` : ''}${resolved.primary.snapshotId} · ${formatUtc(resolved.primary.createdAt)}`
+    : '—';
+  const fieldListText = catalog.length > 0 ? catalog.map((f) => fieldLogicalName(f.fieldId)).join(' ') : '—';
+
+  return (
+    <section
+      aria-label={`Infokarte ${instrument.symbol}`}
+      className="md-infocard"
+      style={{
+        display: 'grid', gap: 10, padding: 12, border: '1px solid var(--active)',
+        borderRadius: 4, background: 'var(--surface-2)',
+      }}
+    >
+      <div style={{ display: 'flex', gap: 8, alignItems: 'baseline', flexWrap: 'wrap' }}>
+        <strong>{instrument.symbol}</strong>
+        <span className="tabular">{instrument.instrumentId}</span>
+        <span className="md-label">Status</span>
+        <span className={instrument.status === 'bedient' ? '' : 'md-warn'}>{instrument.status}</span>
+        <span className="md-label">Version</span>
+        <span className="tabular">{instrument.version}</span>
+        <button className="md-btn" style={{ marginLeft: 'auto' }} onClick={onClose}>Infokarte schließen</button>
+      </div>
+
+      <div style={{ display: 'grid', gap: 2, fontSize: 12 }}>
+        <div>
+          <span className="md-label">Capability</span> <span className="md-value">{capabilityId || '—'}</span>
+          <span> · </span>
+          <span className="md-label">Datenstand</span> <span className="md-value tabular">{standText}</span>
+        </div>
+        <div>
+          <span className="md-label">Listing UTC</span>{' '}
+          <span className="md-value">{instrument.listingEpoch || 'unbekannt'}</span>
+          <span> · </span>
+          <span className="md-label">Felder</span> <span className="md-value tabular">{fieldListText}</span>
+        </div>
+      </div>
+
+      {snapshots.error && <div className="md-err" role="alert">Stände: {errLabel(snapshots.error)}</div>}
+      {resolved.note && <div className="md-warn" role="status">{resolved.note}</div>}
+      {snapItems.length > 1 && (
+        <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          <span className="md-label">Datenstand wählen</span>
+          <select aria-label="Datenstand" value={snapChoice} onChange={(e) => setSnapChoice(e.target.value)}>
+            <option value="latest">Neuester Stand (automatisch)</option>
+            {snapItems.map((s) => (
+              <option key={s.snapshotId} value={s.snapshotId}>
+                {s.snapshotId} · {formatUtc(s.createdAt)} · {formatUtc(s.start)}–{formatUtc(s.end)}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+
+      <UtcRangePicker
+        start={sel.rangeStart}
+        end={sel.rangeEnd}
+        onChange={(rangeStart, rangeEnd) => {
+          // WHY reset to latest: a new window may have different valid
+          // chunks; an explicit old stand must be re-chosen (plan §4.1).
+          setSnapChoice('latest');
+          patch({ rangeStart, rangeEnd });
+        }}
+      />
+
+      <StateBox query={cov} />
+      <StockBar item={coverageItem} />
+
+      <FieldPresence
+        fields={catalog}
+        presence={presence}
+        loading={fields.isPending || snapshots.isPending || qPending}
+        error={fields.error ? errLabel(fields.error) : qError ? errLabel(qError) : undefined}
+      />
+    </section>
+  );
+}

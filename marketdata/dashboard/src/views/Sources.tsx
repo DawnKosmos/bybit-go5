@@ -1,20 +1,35 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { DataTable, StateBox, useOp } from '../components/Common';
+import { InfoCard } from '../components/infocard/InfoCard';
 import type { CapabilityRow, InstrumentRow, ViewProps } from './types';
 import type { MaintenanceReport } from './MaintenanceTypes';
 
 interface Caps { items: CapabilityRow[] }
 interface Inst { items: InstrumentRow[] }
 
-// Quellen und Märkte (05): cascading selection, no free provider text;
-// explicit refresh and coverage navigation.
+// Quellen und Märkte (05 + download-infokarte-plan §4): instrument list
+// hosts the single open InfoCard. Clicking the instrument name opens or
+// closes the card and sets seriesId as before; only one card is open at
+// any time and the header carries only the provider.
 export function SourcesView({ cfg, sel, patch }: ViewProps) {
   const caps = useOp<Caps>(cfg, sel, 'capabilities_list', {});
   const inst = useOp<Inst>(cfg, sel, 'instruments_list', {
     capabilityId: sel.capabilityId, discoveryVersion: 'local',
   }, Boolean(sel.capabilityId));
   const [search, setSearch] = useState('');
+  const [openId, setOpenId] = useState('');
+  // WHY reset on capability change: an open card belongs to the old
+  // capability/series mapping and must not survive a parent switch.
+  useEffect(() => { setOpenId(''); }, [sel.capabilityId]);
   const items = (inst.data?.items ?? []).filter((r) => r.symbol.toUpperCase().includes(search.toUpperCase()));
+  const toggle = (r: InstrumentRow) => {
+    if (openId === r.instrumentId) { setOpenId(''); return; }
+    setOpenId(r.instrumentId);
+    patch({ seriesId: r.instrumentId });
+  };
+  const head = (label: string, width: number) => (
+    <div className="md-label" style={{ width, flexShrink: 0, padding: '6px 8px' }}>{label}</div>
+  );
   return (
     <div style={{ display: 'grid', gap: 12 }}>
       <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
@@ -27,13 +42,57 @@ export function SourcesView({ cfg, sel, patch }: ViewProps) {
         </select>
         <input aria-label="instrument-search" placeholder="Instrument filtern" value={search} onChange={(e) => setSearch(e.target.value)} />
       </div>
-      <DataTable<InstrumentRow> rows={items} columns={[
-        { key: 'symbol', header: 'Instrument', render: (r) => <button className="md-btn" aria-current={r.instrumentId === sel.seriesId ? 'page' : undefined}
-            onClick={() => patch({ seriesId: r.instrumentId })}>{r.symbol}</button> },
-        { key: 'status', header: 'Status', render: (r) => <span className={r.status === 'bedient' ? '' : 'md-warn'}>{r.status}</span> },
-        { key: 'listing', header: 'Listing UTC', render: (r) => r.listingEpoch ?? '—' },
-        { key: 'version', header: 'Version', render: (r) => r.version },
-      ]} />
+      <div className="md-label" style={{ textTransform: 'none' }}>
+        Liste: Spot-Instrumente (bybit) · Live-Abruf über Provider · Capability {sel.capabilityId}
+      </div>
+      <StateBox query={inst} />
+      {/* WHY custom non-virtualized list instead of DataTable: the open
+          InfoCard is a variable-height panel that replaces its row; the
+          fixed 32px virtualizer cannot host it (plan §4). */}
+      <div className="tabular" style={{ maxHeight: 560, overflow: 'auto', border: '1px solid var(--line)' }}>
+        <div className="md-table" style={{ position: 'sticky', top: 0, zIndex: 1, background: 'var(--surface)' }}>
+          <div style={{ display: 'flex' }}>
+            {head('Instrument', 220)}
+            {head('Status', 110)}
+            {head('Listing UTC', 180)}
+            {head('Version', 80)}
+          </div>
+        </div>
+        {items.map((r) => {
+          if (openId === r.instrumentId) {
+            return (
+              <InfoCard
+                key={r.instrumentId}
+                cfg={cfg}
+                sel={sel}
+                patch={patch}
+                instrument={r}
+                capabilityId={sel.capabilityId}
+                onClose={() => setOpenId('')}
+              />
+            );
+          }
+          return (
+            <div key={r.instrumentId} style={{ display: 'flex', alignItems: 'center', height: 34, borderBottom: '1px solid var(--line)' }}>
+              <div style={{ width: 220, flexShrink: 0, padding: '0 8px' }}>
+                <button
+                  className="md-btn"
+                  aria-expanded={false}
+                  aria-current={r.instrumentId === sel.seriesId ? 'page' : undefined}
+                  onClick={() => toggle(r)}
+                >
+                  {r.symbol}
+                </button>
+              </div>
+              <div style={{ width: 110, flexShrink: 0, padding: '0 8px' }}>
+                <span className={r.status === 'bedient' ? '' : 'md-warn'}>{r.status}</span>
+              </div>
+              <div style={{ width: 180, flexShrink: 0, padding: '0 8px' }}>{r.listingEpoch ?? 'unbekannt'}</div>
+              <div style={{ width: 80, flexShrink: 0, padding: '0 8px' }}>{r.version}</div>
+            </div>
+          );
+        })}
+      </div>
       <div className="md-label">Status je Fähigkeit: bedient / offen / blockiert. Live-Status bleibt NOT_RUN ohne genehmigte Probe.</div>
     </div>
   );

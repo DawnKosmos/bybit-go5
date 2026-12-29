@@ -2,7 +2,6 @@ import { QueryClient, useQuery } from '@tanstack/react-query';
 import * as Dialog from '@radix-ui/react-dialog';
 import { useEffect, useState } from 'react';
 import { call, defaultSelection, type DashboardConfig, type Selection } from './api';
-import { UtcRangePicker } from './components/Common';
 import { AnalysisView, CurationView } from './views/Analysis';
 import { ChartView } from './views/Chart';
 import { CoverageView, JobsView } from './views/Coverage';
@@ -31,8 +30,18 @@ function Shell({ cfg }: { cfg: DashboardConfig }) {
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const patch = (p: Partial<Selection>) => {
     // Parent change invalidates incompatible child selections (05).
-    if ('capabilityId' in p) setSel((s) => ({ ...s, ...p, seriesId: '', snapshotId: '' }));
-    else setSel((s) => ({ ...s, ...p }));
+    if ('capabilityId' in p) {
+      setSel((s) => ({ ...s, ...p, seriesId: '', snapshotId: '' }));
+      return;
+    }
+    setSel((s) => {
+      const next = { ...s, ...p };
+      // WHY only a changed series clears snapshotId: switching instruments
+      // must not keep the old stand, while the InfoCard updating snapshotId
+      // for the same series (Stand-Auflösung) stays intact.
+      if ('seriesId' in p && p.seriesId !== s.seriesId) next.snapshotId = '';
+      return next;
+    });
   };
   const props: ViewProps = { cfg, sel, patch };
   // WHY poll only while the jobs bar is visible AND active jobs exist;
@@ -83,15 +92,22 @@ function Shell({ cfg }: { cfg: DashboardConfig }) {
             aria-current={view === v.id ? 'page' : undefined} onClick={() => setView(v.id)}>{v.label}</button>
         ))}
       </nav>
-      {/* WHY three fixed rows (Sebastian, 2026-12-29): provider row, then
-          Start row, then Ende row — all inside this one top widget. The
-          old flex-wrap top bar collapsed to a single stretched line when
-          the window was maximized; nowrap column rows stay stable. */}
+      {/* WHY provider-only header (download-infokarte-plan §4/§7.5): the
+          UTC range picker moved into the InfoCard (single truth
+          sel.rangeStart/End); the header carries nothing but the provider. */}
       <header className="md-top">
         <div className="md-top-row">
           <select aria-label="provider" value={sel.providerId} onChange={(e) => patch({ providerId: e.target.value })}>
             <option value="bybit">bybit</option>
           </select>
+        </div>
+      </header>
+      <main className="md-main">{render()}</main>
+      <aside className="md-inspector md-desktop-inspector" aria-label="Inspektor">{inspector}</aside>
+      <footer className="md-jobs">
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: jobsOpen ? 8 : 0 }}>
+          {/* WHY Inspector trigger lives in the footer: it must stay
+              reachable outside the provider-only header (plan §8). */}
           <button className="md-btn" onClick={() => setInspectorOpen(true)}>Inspektor öffnen</button>
           <Dialog.Root open={inspectorOpen} onOpenChange={setInspectorOpen}>
             <Dialog.Portal><Dialog.Overlay style={{ background: '#0008' }} />
@@ -102,16 +118,10 @@ function Shell({ cfg }: { cfg: DashboardConfig }) {
               </Dialog.Content>
             </Dialog.Portal>
           </Dialog.Root>
+          <button className="md-btn" aria-expanded={jobsOpen} onClick={() => setJobsOpen((v) => !v)}>
+            Jobleiste {jobsOpen ? '▾' : '▸'} · {(active.data?.items ?? []).length} Einträge
+          </button>
         </div>
-        <UtcRangePicker start={sel.rangeStart} end={sel.rangeEnd}
-          onChange={(rangeStart, rangeEnd) => patch({ rangeStart, rangeEnd })} />
-      </header>
-      <main className="md-main">{render()}</main>
-      <aside className="md-inspector md-desktop-inspector" aria-label="Inspektor">{inspector}</aside>
-      <footer className="md-jobs">
-        <button className="md-btn" aria-expanded={jobsOpen} onClick={() => setJobsOpen((v) => !v)}>
-          Jobleiste {jobsOpen ? '▾' : '▸'} · {(active.data?.items ?? []).length} Einträge
-        </button>
         {jobsOpen && <JobsView {...props} />}
       </footer>
     </div>
