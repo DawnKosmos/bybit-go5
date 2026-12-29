@@ -35,6 +35,9 @@ export function SourcesView({ cfg, sel, patch }: ViewProps) {
   // capability/series mapping and must not survive a parent switch.
   useEffect(() => { setOpenId(''); }, [sel.capabilityId]);
   const items = (inst.data?.items ?? []).filter((r) => r.symbol.toUpperCase().includes(search.toUpperCase()));
+  // WHY anyListing (Fixplan §3): die Listing-Spalte wird nur gezeigt,
+  // wenn mindestens eine Zeile einen belegten Handelsstart trägt.
+  const anyListing = items.some((r) => Boolean(r.listingEpoch));
   const captureAnchor = (instrumentId: string) => {
     const box = scrollRef.current;
     if (!box) return;
@@ -99,7 +102,10 @@ export function SourcesView({ cfg, sel, patch }: ViewProps) {
           <div style={{ display: 'flex' }}>
             {head('Instrument', 220)}
             {head('Status', 110)}
-            {head('Listing UTC', 180)}
+            {/* WHY Spalte nur bei belegtem Wert (Fixplan §3): eine durchweg
+                leere Listing-Spalte verdeckt nur; der Quellenhinweis
+                steht einmal in der geöffneten Karte. */}
+            {anyListing && head('Listing UTC', 180)}
             {head('Version', 80)}
           </div>
         </div>
@@ -129,7 +135,9 @@ export function SourcesView({ cfg, sel, patch }: ViewProps) {
                 <div style={{ width: 110, flexShrink: 0, padding: '0 8px' }}>
                   <span className={r.status === 'bedient' ? '' : 'md-warn'}>{r.status}</span>
                 </div>
-                <div style={{ width: 180, flexShrink: 0, padding: '0 8px' }}>{r.listingEpoch ?? 'Kein Datum vom Handelsplatz'}</div>
+                {anyListing && (
+                  <div style={{ width: 180, flexShrink: 0, padding: '0 8px' }}>{r.listingEpoch ?? 'Kein Datum vom Handelsplatz'}</div>
+                )}
                 <div style={{ width: 80, flexShrink: 0, padding: '0 8px' }}>{r.version}</div>
               </div>
               <div id={panelId} className="md-acc-panel" role="region" aria-label={`Infokarte ${r.symbol}`}>

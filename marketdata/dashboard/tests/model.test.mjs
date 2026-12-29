@@ -60,6 +60,18 @@ test('coverageDisplay unknown denominator is hatched, never red or green', () =>
   assert.match(d.summary, /Bestand unbekannt/);
 });
 
+// Fixplan §3: auch ohne Nenner zeigt die Anzeige den bestätigten
+// Umfang inklusive doppelte Slots — nur die Erwartung bleibt offen.
+test('coverageDisplay unknown denominator keeps observed and duplicates visible', () => {
+  const d = coverageDisplay({
+    seriesId: 's', window: { start: '2026-01-01T00:00:00Z', end: '2026-01-01T01:00:00Z' },
+    gaps: [], evidenceIds: [], local: true, remoteStatus: 'NOT_RUN',
+    denominatorOk: false, listingState: 'missing_listing',
+    observedSlots: 17, duplicates: 2, reason: 'Listing-Datum fehlt.',
+  });
+  assert.match(d.summary, /17 gespeicherte Minuten · 2 doppelt · Bestand unbekannt/);
+});
+
 test('coverageDisplay maps counts and gaps verbatim for a grid-aligned window', () => {
   const gapStart = '2026-01-01T00:20:00Z';
   const gapEnd = '2026-01-01T00:30:00Z';

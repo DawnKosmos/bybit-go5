@@ -24,6 +24,7 @@ func TestCoverageSlotsGapsAndUnknownListing(t *testing.T) {
 		ObservedSlots int    `json:"observedSlots"`
 		Duplicates    int    `json:"duplicates"`
 		DenominatorOk bool   `json:"denominatorOk"`
+		ListingState  string `json:"listingState"`
 		Coverage      string `json:"coverage"`
 		Reason        string `json:"reason"`
 		Gaps          []struct {
@@ -45,7 +46,7 @@ func TestCoverageSlotsGapsAndUnknownListing(t *testing.T) {
 		t.Fatalf("items=%+v", cov.Items)
 	}
 	it := cov.Items[0]
-	if !it.DenominatorOk || it.ExpectedSlots != 5 || it.ObservedSlots != 4 || it.Duplicates != 0 {
+	if !it.DenominatorOk || it.ExpectedSlots != 5 || it.ObservedSlots != 4 || it.Duplicates != 0 || it.ListingState != "confirmed" {
 		t.Fatalf("counts=%+v", it)
 	}
 	if it.Coverage != "0.8" || len(it.Gaps) != 1 ||
@@ -64,8 +65,13 @@ func TestCoverageSlotsGapsAndUnknownListing(t *testing.T) {
 	}
 	decodeInto(t, envU.Result, &covU)
 	u := covU.Items[0]
-	if u.DenominatorOk || u.Reason != "unknown listing epoch: denominator unclear" ||
-		len(u.Gaps) != 0 || u.Coverage != "" {
+	// WHY aktualisierte Erwartung (Fixplan §3): fehlende Registrierung
+	// wird getrennt zurückgegeben (listingState + eigener Grund) und
+	// der bestätigte Umfang (2 Minuten) kommt auch ohne Nenner mit —
+	// die alte Pauschalantwort "unknown listing epoch" ist abgelöst.
+	if u.DenominatorOk || u.ListingState != "not_registered" ||
+		u.Reason != "Serie nicht registriert. Gespeicherte Minuten sind bestätigt, die übrige Verfügbarkeit ist offen." ||
+		u.ObservedSlots != 2 || len(u.Gaps) != 0 || u.Coverage != "" {
 		t.Fatalf("unknown listing must stay neutral: %+v", u)
 	}
 }

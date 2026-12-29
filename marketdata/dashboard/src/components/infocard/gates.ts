@@ -18,21 +18,42 @@ export function rangeIsValid(range: RangeParam): boolean {
 export function coverageNumbers(cov?: CoverageItem): CoverageNumbers {
   const known = cov?.denominatorOk === true;
   const expected = known ? cov?.expectedSlots ?? 0 : 0;
-  const observed = known ? cov?.observedSlots ?? 0 : 0;
-  const duplicates = known ? cov?.duplicates ?? 0 : 0;
+  // WHY observed/duplicates auch ohne Nenner (Fixplan §3): der
+  // bestätigte Umfang ist belegt, nur die Erwartung ist offen —
+  // Anzeige und „bereits gespeichert" brauchen diese Zahlen immer.
+  const observed = cov?.observedSlots ?? 0;
+  const duplicates = cov?.duplicates ?? 0;
   const gapsCount = known ? cov?.gaps?.length ?? 0 : 0;
   const missing = Math.max(0, expected - observed);
   return { known, expected, observed, duplicates, gapsCount, missing };
 }
 
+// listingMissing: registriert, aber kein bestätigter Handelsstart.
+// WHY Legacy-Fallback über den Reason: ältere coverage_get-Antworten
+// ohne listingState trugen genau diesen Satz (a7_handlers §3-Vorgänger).
+export function listingMissing(cov?: CoverageItem): boolean {
+  if (!cov) return false;
+  if (cov.listingState) return cov.listingState === 'missing_listing';
+  return (cov.reason ?? '').includes('Listing-Datum fehlt');
+}
+
 // Pending or failed coverage cannot start a fetch. The instrument card
-// can explicitly plan a bounded provider query for unconfirmed minutes.
+// can explicitly plan a bounded provider query for unconfirmed minutes
+// ONLY at a confirmed spot assignment with a missing listing (Fixplan
+// §3) — read errors and unregistered series show their correction and
+// never start a provider call.
 export function fetchGateReason(o: {
   mappingReason?: string; rangeValid: boolean; coverage?: CoverageItem; nums: CoverageNumbers; allowUnconfirmed?: boolean;
 }): string | undefined {
   return o.mappingReason
     ?? (!o.rangeValid ? 'Zeitraum ungültig: Ende muss nach Start liegen.' : undefined)
     ?? (!o.coverage ? 'Bestand wird noch geladen.' : undefined)
+    ?? (o.coverage?.listingState === 'read_error'
+      ? 'Listing-Nachweis nicht lesbar — Abruf gesperrt, bis der Nachweis lesbar ist.'
+      : undefined)
+    ?? (o.coverage?.listingState === 'not_registered'
+      ? 'Serie nicht registriert — erst Discovery/Registrierung prüfen, kein Abruf.'
+      : undefined)
     ?? (o.coverage && !o.nums.known && !o.allowUnconfirmed ? `Bestand unbekannt: ${o.coverage.reason ?? 'kein Nenner'}` : undefined)
     ?? (o.nums.known && o.nums.missing === 0
       ? (o.nums.duplicates > 0

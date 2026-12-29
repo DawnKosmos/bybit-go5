@@ -102,7 +102,7 @@ func (a *Adapter) FetchSpotKlinePage(ctx context.Context, seriesID, symbol strin
 		return page, fmt.Errorf("capture incomplete: body exceeds %d bytes (prefix secured, no complete evidence)", MaxCaptureBody)
 	}
 	if err != nil {
-		return page, fmt.Errorf("bybit kline page failed (status %d): %w", tr.Capture.StatusCode, err)
+		return page, statusFailure("bybit kline page", tr.Capture, err)
 	}
 	if ctx.Err() != nil {
 		return page, ctx.Err()
@@ -218,7 +218,7 @@ func (a *Adapter) SpotInstruments() ([]app.InstrumentInfo, error) {
 			break
 		}
 		if tr.Capture.StatusCode != 0 || tr.Capture.Incomplete || attempt == maxAttempts-1 {
-			return nil, fmt.Errorf("spot instruments failed (status %d): %w", tr.Capture.StatusCode, err)
+			return nil, statusFailure("spot instruments", tr.Capture, err)
 		}
 		// WHY 200ms doubling: EOF aborts are transient CDN resets, not
 		// rate limits (no HTTP response to honour Retry-After on).

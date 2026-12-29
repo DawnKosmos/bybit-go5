@@ -25,6 +25,10 @@ export interface CoverageItem {
   observedSlots?: number;
   duplicates?: number;
   denominatorOk?: boolean;
+  // WHY listingState (Fixplan §3): confirmed|missing_listing|
+  // not_registered|read_error vom Backend — Anzeige und Freigabe
+  // lesen denselben Beleg statt Reason-Text zu erraten.
+  listingState?: string;
   coverage?: string;
   reason?: string;
 }

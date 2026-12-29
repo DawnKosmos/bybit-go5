@@ -55,10 +55,14 @@ export function coverageDisplay(item?: CoverageItem): CoverageDisplay {
     };
   }
   if (!item.denominatorOk) {
+    // WHY observed/duplicates auch ohne Nenner anzeigen (Fixplan §3):
+    // der bestätigte Umfang ist belegt; „Bestand unbekannt" bezieht
+    // sich nur auf die Erwartung, nie auf die gespeicherten Minuten.
+    const dupText = (item.duplicates ?? 0) > 0 ? ` · ${item.duplicates} doppelt` : '';
     return {
       known: false, present: 0, missing: 0, expected: 0, gaps: [],
       segments: [{ kind: 'unknown', flex: 1 }],
-      summary: `${item.observedSlots ?? 0} gespeicherte Minuten · Bestand unbekannt · ${item.reason ?? 'Verfügbarkeit offen'}`,
+      summary: `${item.observedSlots ?? 0} gespeicherte Minuten${dupText} · Bestand unbekannt · ${item.reason ?? 'Verfügbarkeit offen'}`,
       gapsText: '',
     };
   }

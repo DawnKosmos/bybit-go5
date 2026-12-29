@@ -90,10 +90,14 @@ type CoverageInterval struct {
 	// slots and ratio, or a reason when the listing epoch is unknown.
 	// WHY explicit denominatorOk: an unknown denominator must never
 	// paint the infocard bar red or green (plan §4.1).
-	ExpectedSlots int    `json:"expectedSlots"`
-	ObservedSlots int    `json:"observedSlots"`
-	Duplicates    int    `json:"duplicates"`
-	DenominatorOk bool   `json:"denominatorOk"`
-	Coverage      string `json:"coverage,omitempty"`
-	Reason        string `json:"reason,omitempty"`
+	ExpectedSlots int  `json:"expectedSlots"`
+	ObservedSlots int  `json:"observedSlots"`
+	Duplicates    int  `json:"duplicates"`
+	DenominatorOk bool `json:"denominatorOk"`
+	// WHY listingState (Fixplan §3): confirmed|missing_listing|
+	// not_registered|read_error — Anzeige (StockBar) und Freigabe
+	// (fetch gate) lesen denselben Beleg statt Reason-Text zu raten.
+	ListingState string `json:"listingState,omitempty"`
+	Coverage     string `json:"coverage,omitempty"`
+	Reason       string `json:"reason,omitempty"`
 }

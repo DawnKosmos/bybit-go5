@@ -4,7 +4,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  coverageNumbers, exportGateReason, fetchGateReason, previewGateReason, rangeIsValid,
+  coverageNumbers, exportGateReason, fetchGateReason, listingMissing,
+  previewGateReason, rangeIsValid,
 } from '../src/components/infocard/gates.ts';
 
 const cov = (over = {}) => ({
@@ -33,6 +34,31 @@ test('fetch gate: unknown denominator locks, confirmed gap enables', () => {
   assert.equal(fetchGateReason({
     mappingReason: 'keine Zuordnung', rangeValid: true, coverage: gap, nums: coverageNumbers(gap),
   }), 'keine Zuordnung');
+});
+
+// Fixplan §3: getrennte Listing-Evidenz — Anzeige und Freigabe lesen
+// denselben Beleg; Abruf nur bei fehlendem Listing (spot), nie bei
+// Lesefehler oder fehlender Registrierung.
+test('fetch gate: listing evidence states separate corrections', () => {
+  const missing = cov({ denominatorOk: false, listingState: 'missing_listing', observedSlots: 2, reason: 'Listing-Datum fehlt.' });
+  assert.equal(listingMissing(missing), true);
+  // Bestätigter Umfang ohne Nenner bleibt sichtbar (Fixplan §3).
+  assert.equal(coverageNumbers(missing).observed, 2);
+  assert.equal(fetchGateReason({
+    rangeValid: true, coverage: missing, nums: coverageNumbers(missing), allowUnconfirmed: true,
+  }), undefined);
+  const readErr = cov({ denominatorOk: false, listingState: 'read_error', observedSlots: 2 });
+  assert.equal(listingMissing(readErr), false);
+  assert.match(fetchGateReason({
+    rangeValid: true, coverage: readErr, nums: coverageNumbers(readErr), allowUnconfirmed: true,
+  }) ?? '', /nicht lesbar/);
+  const unreg = cov({ denominatorOk: false, listingState: 'not_registered', observedSlots: 2 });
+  assert.match(fetchGateReason({
+    rangeValid: true, coverage: unreg, nums: coverageNumbers(unreg), allowUnconfirmed: true,
+  }) ?? '', /nicht registriert/);
+  // Legacy-Antwort ohne listingState: der alte Reason-Satz zählt als missing.
+  const legacy = cov({ denominatorOk: false, observedSlots: 0, reason: 'Listing-Datum fehlt. Gespeicherte Minuten sind bestätigt' });
+  assert.equal(listingMissing(legacy), true);
 });
 
 test('preview gate requires snapshot ids and fields', () => {

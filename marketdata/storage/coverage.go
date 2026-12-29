@@ -50,15 +50,42 @@ func (s *Store) InstrumentSymbol(seriesID string) (string, bool) {
 }
 
 func (s *Store) ListingStart(seriesID string) (time.Time, bool) {
+	t, state, _ := s.ListingEvidence(seriesID)
+	return t, state == ListingConfirmed
+}
+
+// ListingState trennt die drei "unbekannt"-Fälle, die ListingStart zu
+// einem bool kollabiert (Fixplan infokarte-unbekannt §3): Lesefehler,
+// fehlende Registrierung und registriert-ohne-Listing brauchen je eine
+// eigene, sichtbare Korrektur statt eines stillen Fallbacks. WHY Alias
+// auf app.ListingState: Port (app) und Implementierung (storage) müssen
+// exakt denselben Typ tragen, storage importiert bereits app.
+type ListingState = app.ListingState
+
+const (
+	ListingConfirmed     = app.ListingConfirmed
+	ListingMissing       = app.ListingMissing
+	ListingNotRegistered = app.ListingNotRegistered
+	ListingReadError     = app.ListingReadError
+)
+
+// ListingEvidence is the separated evidence read behind ListingStart.
+// WHY additive neben ListingStart: bestehende Aufrufer (Planner,
+// Analyse, Export) behalten ihre bool-Semantik; nur coverage_get
+// braucht die getrennten Gründe für Anzeige und Freigabe.
+func (s *Store) ListingEvidence(seriesID string) (time.Time, ListingState, error) {
 	var ms int64
 	err := s.DB.QueryRow(`SELECT listing_start_ms FROM instruments WHERE series_id=?`, seriesID).Scan(&ms)
 	if err == sql.ErrNoRows {
-		return time.Time{}, false
+		return time.Time{}, ListingNotRegistered, nil
 	}
-	if err != nil || ms == 0 {
-		return time.Time{}, false
+	if err != nil {
+		return time.Time{}, ListingReadError, err
 	}
-	return time.UnixMilli(ms).UTC(), true
+	if ms == 0 {
+		return time.Time{}, ListingMissing, nil
+	}
+	return time.UnixMilli(ms).UTC(), ListingConfirmed, nil
 }
 
 func (s *Store) RegisterBarsObject(seriesID, hash string, start, end time.Time) error {

@@ -78,6 +78,27 @@ type CoveragePort interface {
 	InstrumentSymbol(seriesID string) (string, bool)
 }
 
+// ListingState (Fixplan §3): getrennte Listing-Evidenz. WHY ein Typ in
+// app: storage importiert app (nicht umgekehrt) — die Store-Implementierung
+// aliasiert diesen Typ, damit Port und Implementierung exakt matchen.
+type ListingState string
+
+const (
+	ListingConfirmed     ListingState = "confirmed"
+	ListingMissing       ListingState = "missing_listing"
+	ListingNotRegistered ListingState = "not_registered"
+	ListingReadError     ListingState = "read_error"
+)
+
+// ListingEvidencePort (optional, Fixplan §3): getrennte
+// Listing-Evidenz confirmed|missing_listing|not_registered|read_error.
+// WHY optional statt CoveragePort-Pflicht: bestehende Test-Doubles und
+// Aufrufer behalten die bool-Semantik; nur die echte Store-Implementierung
+// liefert die getrennten Gründe für coverage_get.
+type ListingEvidencePort interface {
+	ListingEvidence(seriesID string) (time.Time, ListingState, error)
+}
+
 type Planner struct {
 	Coverage CoveragePort
 	Clock    Clock

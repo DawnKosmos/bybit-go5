@@ -101,9 +101,9 @@ export function InfoCard({ cfg, sel, patch, instrument, capabilityId, onClose }:
   const qError = quality.find((q) => q.error)?.error;
 
   const qc = useQueryClient();
-  const refreshQueries = () => {
-    void qc.invalidateQueries({ queryKey: ['infocard', cfg.actorId] });
-  };
+  // WHY Promise-Rückgabe (Fixplan §3): InfoActions wartet nach Jobende
+  // auf die nachgelesenen Werte, statt verfrüht „fertig" zu melden.
+  const refreshQueries = () => qc.invalidateQueries({ queryKey: ['infocard', cfg.actorId] });
 
   // WHY Abschnittszustände (Fixplan §1): jede Abfrage zeigt ihren eigenen
   // Zustand (laden/Fehler/veraltet/leer/bereit); ein stale-Abschnitt
@@ -173,7 +173,11 @@ export function InfoCard({ cfg, sel, patch, instrument, capabilityId, onClose }:
         </div>
         <div>
           <span className="md-context-row" style={{ display: 'inline-flex' }}><span className="md-label">Listing UTC</span><ContextHelp topic="Listing UTC">Zeitpunkt, ab dem dieses Paar am Handelsplatz gelistet war. Die Bybit-Spotliste liefert hier kein Startdatum. Die erste lokal gespeicherte Minute belegt nur, dass für diesen Zeitpunkt Daten vorliegen.</ContextHelp></span>{' '}
-          <span className="md-value">{instrument.listingEpoch || 'Kein Datum vom Handelsplatz'}</span>
+          {/* WHY Quellenhinweis genau hier (Fixplan §3): die Liste blendet
+              die leere Spalte aus; die Karte nennt die Quelle einmal.
+              Frühester lokaler Nachweis ist eine getrennte Angabe und
+              wird nie als Listing ausgegeben. */}
+          <span className="md-value">{instrument.listingEpoch || 'Kein bestätigter Handelsstart (Quelle: Bybit-Spotliste)'}</span>
           <span> · </span>
           <span className="md-label">Felder</span> <span className="md-value tabular">{fieldListText}</span>
         </div>

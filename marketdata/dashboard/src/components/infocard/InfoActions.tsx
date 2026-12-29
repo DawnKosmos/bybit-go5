@@ -1,13 +1,14 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { call, type DashboardConfig } from '../../api';
-import { base64ToBytes, errLabel, saveBlob, sha256Hex } from './file';
+import { errLabel } from './file';
+import { downloadVerified, pollJob, storeExport as storeExportRemote } from './exportflow';
 import {
-  catalogExportGateReason, coverageNumbers, exportGateReason as gateExport, fetchGateReason as gateFetch,
-  previewGateReason as gatePreview, rangeIsValid,
+  catalogExportGateReason, coverageNumbers, exportGateReason as gateExport, rangeIsValid,
 } from './gates';
-import { fieldLogicalName, type CoverageItem, type FieldInfo, type RangeParam, type ResolvedStand } from './model';
-import { PlanPanel, PreviewPanel } from './Panels';
-import type { ArtifactResp, DownloadResp, FetchPlanResp, JobResp, PreviewResp } from './types';
+import { BUDGET, DEFAULT_FIELDS, deriveActionGates, deriveActionSigs } from './actiongates';
+import { type CoverageItem, type FieldInfo, type RangeParam, type ResolvedStand } from './model';
+import { ExportSection, FetchSection } from './ActionSections';
+import type { FetchPlanResp, JobResp, PreviewResp } from './types';
 
 export interface InfoActionsProps {
   cfg: DashboardConfig;
@@ -23,16 +24,13 @@ export interface InfoActionsProps {
   resolved: ResolvedStand;
   coverage?: CoverageItem;
   catalog: FieldInfo[];
-  refreshQueries: () => void;
+  // WHY Promise (Fixplan §3): nach Jobende wartet der Ablauf die
+  // neu gelesenen Werte ab, statt „fertig" zu melden, bevor der
+  // Bestand tatsächlich nachgelesen ist.
+  refreshQueries: () => Promise<void>;
 }
 
-const DEFAULT_FIELDS = ['openTime', 'seriesId', 'open', 'high', 'low', 'close', 'volume'];
-const TERMINAL = new Set(['succeeded', 'partial', 'failed', 'cancelled', 'paused']);
-// WHY 100 requests / 512 MiB: same bounded default budget the Coverage
-// view shows; the plan displays actual forecasts, never silent caps.
-const BUDGET = { maxRequests: 100, maxBytes: 536870912 };
-
-// Phase 3 (plan §4/§4.1), modular in fixed order (Sebastian 2026-12-29):
+{}// Phase 3 (plan §4/§4.1), modular in fixed order (Sebastian 2026-12-29):
 // 1) "Fehlende Daten laden" aggregates Provider data FIRST into the
 // Parquet catalog (CAS bars) — the stock bar above shows what already
 // exists; 2) export stores an artifact in the catalog (default profile
@@ -46,7 +44,7 @@ export function InfoActions(props: InfoActionsProps) {
   // a basic exchange format and ml-parquet is the ML-dataset profile.
   const [profile, setProfile] = useState('parquet');
   const [selected, setSelected] = useState<string[]>(DEFAULT_FIELDS);
-  const [plan, setPlan] = useState<{ baseSig: string; plan: FetchPlanResp } | null>(null);
+  const [plan, setPlan] = useState<{ baseSig: string; covSig: string; plan: FetchPlanResp } | null>(null);
   const [fetchJob, setFetchJob] = useState<{ jobId: string; state: string; error?: string } | null>(null);
   const [fetchMsg, setFetchMsg] = useState('');
   const [fetchErr, setFetchErr] = useState('');
@@ -61,22 +59,21 @@ export function InfoActions(props: InfoActionsProps) {
   const [downloadRunning, setDownloadRunning] = useState(false);
   const [downloaded, setDownloaded] = useState<{ fileName: string; sha256: string; size: number } | null>(null);
 
-  const available = useMemo(() => {
-    const out = ['openTime', 'seriesId'];
-    for (const f of catalog) {
-      const name = fieldLogicalName(f.fieldId);
-      if (name && !out.includes(name)) out.push(name);
-    }
-    return out;
-  }, [catalog]);
-  const orderedSelected = available.filter((n) => selected.includes(n));
-  const baseSig = [seriesId, capabilityId, range.start, range.end, snapChoice, profile, orderedSelected.join(',')].join('|');
-  const standSig = `${baseSig}|${resolved.mode}|${resolved.ids.join(',')}`;
+  // WHY deriveActionSigs (actiongates.ts): Signatur-/Feldableitung ist
+  // zustandslos — eigene Verantwortung, eigene Datei (§1-Modularisierung).
+  const { available, orderedSelected, baseSig, standSig } = deriveActionSigs({
+    seriesId, capabilityId, range, snapChoice, profile, selected, catalog, resolved,
+  });
 
   const genRef = useRef(0);
   const baseSigRef = useRef(baseSig);
   const standSigRef = useRef(standSig);
   const aliveRef = useRef(true);
+  // WHY coverageRef: der Fetch-Ablauf liest den Bestand nach dem
+  // Nachlesen über die Ref (aktuelle Props), nicht über die stale
+  // Closure des Render-Zeitpunkts (Fixplan §3: neue Werte abwarten).
+  const coverageRef = useRef(coverage);
+  coverageRef.current = coverage;
   baseSigRef.current = baseSig;
   standSigRef.current = standSig;
   useEffect(() => {
@@ -99,19 +96,15 @@ export function InfoActions(props: InfoActionsProps) {
     && (myStand === undefined || standSigRef.current === myStand);
 
   const rangeValid = rangeIsValid(range);
-  const nums = coverageNumbers(coverage);
-  const unconfirmed = Boolean(coverage && !nums.known);
-  const fetchGateReason = gateFetch({ mappingReason: effectiveMapping, rangeValid, coverage, nums, allowUnconfirmed: true });
-  const previewGateReason = gatePreview({
-    mappingReason: effectiveMapping, rangeValid, catalogCount: catalog.length, selectedCount: orderedSelected.length, resolved,
-  });
-
-  const activePlan = plan && plan.baseSig === baseSig ? plan.plan : null;
-  const hasWork = (activePlan?.series ?? []).some((s) => (s.fetch ?? []).length > 0);
-  const activePreview = previewState && previewState.standSig === standSig ? previewState.p : null;
-  const previewStale = previewState !== null && previewState.standSig !== standSig;
-  const exportGateReason = gateExport({
-    mappingReason: effectiveMapping, rangeValid, preview: activePreview ?? undefined, previewStale, nums,
+  // WHY deriveActionGates (actiongates.ts): alle Freigaben aus denselben
+  // Belegen wie die Anzeige (Fixplan §3) — zustandslose Ableitung statt
+  // verstreuter Gate-Aufrufe in der Komponente.
+  const {
+    nums, unconfirmed, covSig, fetchGateReason, previewGateReason,
+    activePlan, hasWork, activePreview, previewStale, exportGateReason,
+  } = deriveActionGates({
+    effectiveMapping, rangeValid, coverage, catalogCount: catalog.length,
+    selectedCount: orderedSelected.length, resolved, plan, baseSig, previewState, standSig,
   });
 
   const runPlan = async () => {
@@ -128,7 +121,7 @@ export function InfoActions(props: InfoActionsProps) {
           : { mode: 'history' }),
       });
       if (!current(gen, myBase)) return;
-      setPlan({ baseSig: myBase, plan: p });
+      setPlan({ baseSig: myBase, covSig, plan: p });
     } catch (e) {
       if (current(gen, myBase)) setFetchErr(errLabel(e));
     } finally {
@@ -138,6 +131,15 @@ export function InfoActions(props: InfoActionsProps) {
 
   const startFetch = async () => {
     if (!activePlan || !activePlan.feasible || !hasWork || locked) return;
+    // WHY Neuplanen-Guard (Fixplan §3): Bestand seit der Planung
+    // geändert → Plan verwerfen statt inzwischen gespeicherte Minuten
+    // erneut abzurufen.
+    if (plan && plan.covSig !== covSig) {
+      setPlan(null);
+      setFetchErr('Bestand hat sich seit der Planung geändert — bitte neu planen.');
+      return;
+    }
+    const observedBefore = coverageNumbers(coverageRef.current).observed;
     const gen = genRef.current;
     const myBase = baseSig;
     setFetchErr(''); setFetchMsg(''); setStored(null); setDownloaded(null); setPreviewState(null);
@@ -150,18 +152,34 @@ export function InfoActions(props: InfoActionsProps) {
       if (!current(gen, myBase)) return;
       setPlan(null);
       setFetchJob({ jobId: job.jobId, state: job.state, error: job.error });
-      while (!TERMINAL.has(job.state)) {
-        await new Promise((r) => setTimeout(r, 1500));
-        if (!current(gen, myBase)) return;
-        job = await call<JobResp>(cfg, 'job_get', { jobId: job.jobId });
-        if (!current(gen, myBase)) return;
-        setFetchJob({ jobId: job.jobId, state: job.state, error: job.error });
-      }
+      // WHY pollJob aus exportflow: dieselbe Terminal-Schleife wie beim
+      // Export, genau einmal benannt statt dupliziert (§7 DRY).
+      job = await pollJob(cfg, job, () => current(gen, myBase), (j) => {
+        setFetchJob({ jobId: j.jobId, state: j.state, error: j.error });
+      });
+      if (!current(gen, myBase)) return;
       // §4.1: after success, abort or error re-read stock and stands;
       // already stored sections count on and are never fetched again.
-      refreshQueries();
-      if (job.state === 'succeeded') setFetchMsg(`Ladejob ${job.jobId} fertig — Bestand und Stände neu gelesen.`);
-      else setFetchErr(`Ladejob ${job.jobId} endete mit Status ${job.state}${job.error ? ': ' + job.error : ''} — Bestand neu gelesen.`);
+      // WHY await + Warten (Fixplan §3): erst die nachgelesenen Werte
+      // abwarten, dann melden — ein erfolgreiches Job-Ende ohne neue
+      // Minuten ist ein leeres Provider-Ergebnis, kein Erfolg.
+      await refreshQueries();
+      if (!current(gen, myBase)) return;
+      if (job.state === 'succeeded') {
+        let observedNow = coverageNumbers(coverageRef.current).observed;
+        for (let i = 0; i < 10 && observedNow === observedBefore; i += 1) {
+          await new Promise((r) => setTimeout(r, 500));
+          if (!current(gen, myBase)) return;
+          observedNow = coverageNumbers(coverageRef.current).observed;
+        }
+        if (observedNow === observedBefore) {
+          setFetchErr(`Keine Daten im angefragten Zeitraum geliefert — Bestand unverändert (${observedBefore} Minuten).`);
+        } else {
+          setFetchMsg(`Ladejob ${job.jobId} fertig — Bestand und Stände neu gelesen.`);
+        }
+      } else {
+        setFetchErr(`Ladejob ${job.jobId} endete mit Status ${job.state}${job.error ? ': ' + job.error : ''} — Bestand neu gelesen.`);
+      }
     } catch (e) {
       if (current(gen, myBase)) { setFetchErr(errLabel(e)); refreshQueries(); }
     } finally {
@@ -190,28 +208,12 @@ export function InfoActions(props: InfoActionsProps) {
     }
   };
 
+  // WHY Wrapper statt Direktimport-Aufruf: storeExportRemote liefert
+  // {sha256,size}; die Komponente hängt ihre standSig an, damit ein
+  // gespeichertes Artefakt nur zum exakt gewählten Stand gilt.
   const storeExport = async (preview: PreviewResp, stillCurrent: () => boolean) => {
-    let job = await call<JobResp>(cfg, 'export_start', {
-      planId: preview.planId, planHash: preview.planHash,
-      idempotencyKey: `ui_${preview.planId}`,
-    });
-    while (stillCurrent() && !TERMINAL.has(job.state)) {
-      await new Promise((resolve) => setTimeout(resolve, 1500));
-      if (!stillCurrent()) return;
-      job = await call<JobResp>(cfg, 'job_get', { jobId: job.jobId });
-    }
-    if (!stillCurrent()) return;
-    if (job.state !== 'succeeded') {
-      throw new Error(`Exportjob ${job.jobId}: ${job.state}${job.error ? ' · ' + job.error : ''}`);
-    }
-    const hash = job.payload?.artifactHash ?? '';
-    if (!/^[0-9a-f]{64}$/.test(hash)) throw new Error('Der Exportjob hat keine gültige Datei-ID geliefert.');
-    const art = await call<ArtifactResp>(cfg, 'artifact_get', { artifactId: hash });
-    if (!stillCurrent()) return;
-    if (art.hash !== hash || art.artifactId !== hash || !(art.bytes > 0)) {
-      throw new Error('Das Export-Artefakt konnte im Katalog nicht bestätigt werden.');
-    }
-    return { sha256: hash, size: art.bytes, standSig };
+    const item = await storeExportRemote(cfg, preview, stillCurrent);
+    return item ? { ...item, standSig } : undefined;
   };
 
   const runStore = async () => {
@@ -253,20 +255,12 @@ export function InfoActions(props: InfoActionsProps) {
         setStored(item);
       }
       const hash = item.sha256;
-      const dl = await call<DownloadResp>(cfg, 'artifact_download', { artifactId: hash });
+      // WHY downloadVerified (exportflow): Identität/Größe/SHA-256 werden
+      // dort vor saveBlob geprüft — dieselbe Kette wie bisher, nur als
+      // eigenes Modul mit eigener Verantwortung.
+      const verified = await downloadVerified(cfg, hash, item.size, profile);
       if (!stillCurrent()) return;
-      if (dl.artifactId !== hash || dl.sha256 !== hash) {
-        throw new Error('Die Download-Datei gehört zu einem anderen Katalog-Artefakt.');
-      }
-      const bytes = base64ToBytes(dl.contentBase64);
-      if (bytes.length !== dl.size || dl.size !== item.size) {
-        throw new Error(`Dateigröße weicht vom Katalog ab (${bytes.length} / ${dl.size} / ${item.size} Bytes).`);
-      }
-      const actual = await sha256Hex(bytes);
-      if (!stillCurrent()) return;
-      if (actual !== hash) throw new Error('Die Prüfsumme der Download-Datei weicht vom Katalog ab.');
-      saveBlob(bytes, dl.fileName, profile);
-      setDownloaded({ fileName: dl.fileName, sha256: hash, size: bytes.length });
+      setDownloaded({ fileName: verified.fileName, sha256: hash, size: verified.size });
     } catch (e) {
       if (stillCurrent()) setDownloadErr(errLabel(e));
     } finally {
@@ -286,71 +280,21 @@ export function InfoActions(props: InfoActionsProps) {
       </div>
       {mappingReason && <div className="md-warn" role="alert">{mappingReason}</div>}
 
-      <div style={{ display: 'grid', gap: 4 }}>
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-          <button className="md-btn" disabled={Boolean(fetchGateReason) || locked} onClick={runPlan}>{unconfirmed ? 'Provider-Abruf planen' : 'Fehlende Daten laden'}</button>
-          {fetchGateReason && <span className="md-label" style={{ textTransform: 'none' }}>{fetchGateReason}</span>}
-        </div>
-        {activePlan && <PlanPanel plan={activePlan} hasWork={hasWork} locked={locked} onStart={startFetch} />}
-        {fetchJob && (
-          <div className={fetchJob.state === 'succeeded' ? '' : 'md-warn'} role="status">
-            Ladejob {fetchJob.jobId}: {fetchJob.state}{fetchJob.error ? ` · ${fetchJob.error}` : ''}
-          </div>
-        )}
-        {fetchMsg && <div role="status">{fetchMsg}</div>}
-        {fetchErr && <div className="md-err" role="alert">{fetchErr}</div>}
-      </div>
-
-      <div style={{ display: 'grid', gap: 4 }}>
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-          <label>
-            <span className="md-label">Profil </span>
-            <select aria-label="export-profile" value={profile} disabled={locked} onChange={(e) => setProfile(e.target.value)}>
-              <option value="parquet">parquet (Standard)</option>
-              <option value="new-csv">new-csv (CSV)</option>
-              <option value="ml-parquet">ml-parquet (ML-Datensätze)</option>
-            </select>
-          </label>
-        </div>
-        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-          <span className="md-label">Felder</span>
-          {available.map((name) => (
-            <label key={name}>
-              <input type="checkbox" checked={selected.includes(name)} disabled={locked} onChange={() => toggleField(name)} /> {name}
-            </label>
-          ))}
-        </div>
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-          <button className="md-btn" disabled={Boolean(previewGateReason) || locked} onClick={runPreview}>Vorschau</button>
-          {previewGateReason && <span className="md-label" style={{ textTransform: 'none' }}>{previewGateReason}</span>}
-        </div>
-        {activePreview && <PreviewPanel p={activePreview} />}
-        {previewErr && <div className="md-err" role="alert">Vorschau: {previewErr}</div>}
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-          <button className="md-btn" disabled={Boolean(exportGateReason) || locked} onClick={runStore}>Im Katalog speichern</button>
-          {exportGateReason && (activePreview || previewStale) && (
-            <span className="md-label" style={{ textTransform: 'none' }}>{exportGateReason}</span>
-          )}
-        </div>
-        {exportErr && <div className="md-err" role="alert">Speichern: {exportErr}</div>}
-        {storedNow && (
-          <div role="status" style={{ wordBreak: 'break-all' }}>
-            Im Katalog gespeichert: Profil {profile} · {storedNow.size} Bytes · SHA-256 {storedNow.sha256}
-          </div>
-        )}
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-          <button className="md-btn" disabled={Boolean(downloadGateReason) || locked} onClick={runDownloadArtifact}>Herunterladen</button>
-          {downloadGateReason && (
-            <span className="md-label" style={{ textTransform: 'none' }}>{downloadGateReason}</span>
-          )}
-        </div>
-        {downloadErr && <div className="md-err" role="alert">Herunterladen: {downloadErr}</div>}
-        {downloaded && (
-          <div role="status" style={{ wordBreak: 'break-all' }}>
-            Heruntergeladen: {downloaded.fileName} · {downloaded.size} Bytes · SHA-256 {downloaded.sha256}
-          </div>
-        )}
-      </div>
+      <FetchSection
+        fetchGateReason={fetchGateReason} locked={locked} unconfirmed={unconfirmed}
+        runPlan={runPlan} activePlan={activePlan} hasWork={hasWork} startFetch={startFetch}
+        fetchJob={fetchJob} fetchMsg={fetchMsg} fetchErr={fetchErr}
+      />
+      <ExportSection
+        profile={profile} setProfile={setProfile} locked={locked}
+        available={available} selected={selected} toggleField={toggleField}
+        previewGateReason={previewGateReason} runPreview={runPreview}
+        activePreview={activePreview} previewErr={previewErr}
+        exportGateReason={exportGateReason} previewStale={previewStale} runStore={runStore}
+        exportErr={exportErr} storedNow={storedNow}
+        downloadGateReason={downloadGateReason} runDownloadArtifact={runDownloadArtifact}
+        downloadErr={downloadErr} downloaded={downloaded}
+      />
     </div>
   );
 }

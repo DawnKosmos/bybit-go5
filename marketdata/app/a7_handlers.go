@@ -10,67 +10,6 @@ import (
 	"github.com/DawnKosmos/bybit-go5/marketdata/domain"
 )
 
-// handleCoverage returns local final-bar coverage + gaps (03). Remote
-// intervals stay explicitly NOT_RUN: planning never probes the provider.
-func (s *Service) handleCoverage(actor Actor, params map[string]any) (any, *domain.AppError) {
-	if s.Coverage == nil {
-		return nil, domain.Unavailable("coverage_get (no coverage evidence configured)")
-	}
-	seriesIDs := paramStringList(params, "seriesIds")
-	if len(seriesIDs) == 0 || len(seriesIDs) > 20 {
-		return nil, domain.InvalidInput("seriesIds", "1-20 seriesIds required")
-	}
-	r, aerr := paramRange(params)
-	if aerr != nil {
-		return nil, aerr
-	}
-	out := CoverageResult{Items: []CoverageInterval{}}
-	for _, sid := range seriesIDs {
-		times, err := s.Coverage.FinalBarTimes(sid, r)
-		if err != nil {
-			return nil, &domain.AppError{Code: domain.ErrStorageBlocked, Message: err.Error(), Retryable: true}
-		}
-		ci := CoverageInterval{
-			SeriesID: sid, Window: r, Local: true, Remote: "NOT_RUN",
-			Gaps: []domain.Range{}, Evidence: []string{},
-		}
-		for _, t := range times {
-			ci.Evidence = append(ci.Evidence, fmt.Sprintf("%s@%s", sid, domain.FormatUTC(t)))
-		}
-		// WHY CheckSlots with zero listing when unknown: it returns
-		// denominatorOk=false plus the reason (no gaps, no quote), so
-		// the infocard stays neutral instead of inventing slots.
-		listing, known := s.Coverage.ListingStart(sid)
-		rep := domain.CheckSlots(r, listing, time.Time{}, times)
-		if symbol, discovered := s.Coverage.InstrumentSymbol(sid); !known && discovered && sid == "instr_spot_"+symbol {
-			grid := domain.CheckSlots(r, r.Start, time.Time{}, times)
-			rep.Observed, rep.Duplicates = grid.Observed, grid.Duplicates
-			if grid.Expected > 0 && len(grid.Gaps) == 0 && grid.Observed == grid.Expected && grid.Duplicates == 0 {
-				rep = grid
-			} else {
-				rep.Reason = "Listing-Datum fehlt. Gespeicherte Minuten sind bestätigt, die übrige Verfügbarkeit ist offen."
-			}
-		}
-		ci.ExpectedSlots = rep.Expected
-		ci.ObservedSlots = rep.Observed
-		ci.Duplicates = rep.Duplicates
-		ci.DenominatorOk = rep.DenominatorOK
-		ci.Reason = rep.Reason
-		if rep.Coverage != nil {
-			ci.Coverage = *rep.Coverage
-		}
-		if len(rep.Gaps) > 0 {
-			ci.Gaps = rep.Gaps
-		}
-		out.Items = append(out.Items, ci)
-	}
-	return out, nil
-}
-
-type CoverageResult struct {
-	Items []CoverageInterval `json:"items"`
-}
-
 // handleMaintenanceGet reports local, redacted findings for a capability.
 func (s *Service) handleMaintenanceGet(actor Actor, params map[string]any) (any, *domain.AppError) {
 	capID := paramString(params, "capabilityId")

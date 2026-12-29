@@ -3,6 +3,7 @@ package bybit
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"net/textproto"
@@ -86,6 +87,27 @@ func (c *CaptureTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 	resp.Body = io.NopCloser(bytes.NewReader(b))
 	resp.ContentLength = int64(len(b))
 	return resp, nil
+}
+
+// statusFailure formatiert einen HTTP-Fehler aus der Capture heraus.
+// WHY (Live-Befund 2026-12-30): Ein CloudFront-Geo-Block liefert 403 mit
+// Nicht-JSON-Body; der generierte Client meldet dann nur
+// "decode error: invalid character 'e'..." und die eigentliche Ursache
+// (Status + Grund) geht verloren. Bei status>=400 trägt die Meldung
+// daher Status und einen gekürzten Body-Auszug statt des Decode-Fehlers
+// (die exakten Bytes bleiben in der Capture gesichert, 02 F2).
+func statusFailure(op string, cap Capture, err error) error {
+	if cap.StatusCode >= 400 {
+		body := strings.Join(strings.Fields(string(cap.Body)), " ")
+		if len(body) > 180 {
+			body = body[:180]
+		}
+		if body != "" {
+			return fmt.Errorf("%s failed (status %d): %s", op, cap.StatusCode, body)
+		}
+		return fmt.Errorf("%s failed (status %d): %w", op, cap.StatusCode, err)
+	}
+	return fmt.Errorf("%s failed (status %d): %w", op, cap.StatusCode, err)
 }
 
 // NewCaptureClient builds the per-call client: compression disabled so the
