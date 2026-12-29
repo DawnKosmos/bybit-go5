@@ -46,7 +46,26 @@ export interface QualityRow {
   unit?: string;
   validCount: number;
   excludedCount: number;
+  // WHY strukturiert (Fixplan §2): fieldId/missingCount/nullCount/
+  // observedRows kommen vom Backend je (Stand, Feld); fehlen sie in
+  // alten Antworten, fällt die Auswertung nur bei eindeutig lesbarem
+  // Reason auf die Regex zurück.
+  fieldId?: string;
+  missingCount?: number;
+  nullCount?: number;
+  observedRows?: number;
   reason?: string | null;
+}
+
+// WHY hier statt in InfoCard: die Asset-Anzeige ist reine Formatierung
+// ohne Komponenten-State und gehört zu den Modell-Helfern
+// (Modularisieren statt kürzen, coding-best-practice §1).
+const assetNames: Readonly<Record<string, string>> = {
+  ADA: 'Cardano', BTC: 'Bitcoin', ETH: 'Ether', SOL: 'Solana', USDC: 'USD Coin', USDT: 'Tether',
+};
+
+export function assetLabel(ticker: string): string {
+  return Object.hasOwn(assetNames, ticker) ? `${ticker} (${assetNames[ticker]})` : ticker;
 }
 
 // Provider catalog IDs end in the logical column name
@@ -136,48 +155,9 @@ export function resolveSnapshots(
 export type { BarSegment, CoverageDisplay } from './coverage';
 
 
-export interface PresenceEntry {
-  field: string;
-  state: 'present' | 'missing' | 'unknown';
-  text: string;
-}
-
-// aggregatePresence merges per-snapshot quality_get rows (metric
-// field-missing). A set 0 with excluded=0 stays "vorhanden"; missing
-// evidence (no rows/missing values) is "unbekannt" (plan §4.1).
-export function aggregatePresence(rowsBySnapshot: QualityRow[][], fields: string[]): PresenceEntry[] {
-  const agg = new Map<string, { valid: number; excluded: number; missing: number; nulls: number }>();
-  for (const rows of rowsBySnapshot) {
-    for (const row of rows) {
-      const reason = row.reason ?? '';
-      const fm = /field=(\S+)/.exec(reason);
-      const field = fm?.[1];
-      if (!field) continue;
-      const cur = agg.get(field) ?? { valid: 0, excluded: 0, missing: 0, nulls: 0 };
-      cur.valid += row.validCount;
-      cur.excluded += row.excludedCount;
-      const mm = /missing=(\d+)\s+null=(\d+)/.exec(reason);
-      if (mm) {
-        cur.missing += Number(mm[1]);
-        cur.nulls += Number(mm[2]);
-      }
-      agg.set(field, cur);
-    }
-  }
-  return fields.map((field) => {
-    const a = agg.get(field);
-    if (!a || (a.valid === 0 && a.excluded === 0)) {
-      return { field, state: 'unknown', text: 'unbekannt' };
-    }
-    if (a.excluded === 0) {
-      return { field, state: 'present', text: `vorhanden (${a.valid} Zeilen)` };
-    }
-    return {
-      field, state: 'missing',
-      text: `fehlt (${a.excluded} von ${a.valid + a.excluded}; missing=${a.missing}, null=${a.nulls})`,
-    };
-  });
-}
+// WHY ausgelagert: PresenceEntry + aggregatePresence leben in
+// ./presence.ts (eigene Verantwortung, 300-Zeilen-Modularisierung);
+// Importeure lesen sie von dort, nicht aus diesem Modul.
 
 // ── Karten-Abschnittszustände (Fixplan infokarte-unbekannt §1) ──────────
 // WHY pure Ableitung statt Komponenten-State: jede Karte-Aussage (laden /

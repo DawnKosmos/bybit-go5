@@ -47,8 +47,17 @@ type QualityRow struct {
 	Unit          string       `json:"unit"`
 	ValidCount    int          `json:"validCount"`
 	ExcludedCount int          `json:"excludedCount"`
-	Reason        *string      `json:"reason"`
-	EvidenceIDs   []string     `json:"evidenceIds"`
+	// WHY fieldId/missingCount/nullCount/observedRows (Fixplan
+	// infokarte-unbekannt §2): strukturierte Feldwerte je (Stand, Feld)
+	// statt nur Reason-Text. Fehlend, explizit leer (null) und ungeprüft
+	// bleiben unterscheidbar; bei 0 Zeilen trägt die Zeile trotzdem die
+	// stabile Feldkennung. Bestehende Felder bleiben unverändert.
+	FieldID      string   `json:"fieldId,omitempty"`
+	MissingCount int      `json:"missingCount"`
+	NullCount    int      `json:"nullCount"`
+	ObservedRows int      `json:"observedRows"`
+	Reason       *string  `json:"reason"`
+	EvidenceIDs  []string `json:"evidenceIds"`
 }
 
 func strptr(s string) *string { return &s }
@@ -107,12 +116,21 @@ func ComputeQuality(bars []domain.Bar, window domain.Range, listingStart time.Ti
 			}
 			row.ValidCount = len(inWindow) - missing - nulls
 			row.ExcludedCount = missing + nulls
+			// WHY strukturierte Zähler + stabile Feldkennung auch bei
+			// 0 Zeilen (Fixplan §2): der alte Reason "no observed rows"
+			// verlor die Feldkennung, das Frontend ordnete die Zeile
+			// keinem Feld zu und zeigte "unbekannt" je Feld statt
+			// "keine auswertbaren Zeilen" je Abschnitt.
+			row.FieldID = f
+			row.MissingCount = missing
+			row.NullCount = nulls
+			row.ObservedRows = len(inWindow)
 			if len(inWindow) > 0 {
 				ratio := ratioOf(missing+nulls, len(inWindow))
 				row.Value = ratio
 				row.Reason = strptr(fmt.Sprintf("missing=%d null=%d field=%s", missing, nulls, f))
 			} else {
-				row.Reason = strptr("no observed rows")
+				row.Reason = strptr(fmt.Sprintf("missing=0 null=0 field=%s no observed rows", f))
 			}
 		case "ohlcv-violations":
 			v := 0

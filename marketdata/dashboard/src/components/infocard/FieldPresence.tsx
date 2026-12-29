@@ -1,5 +1,6 @@
 import { ContextHelp } from '../ContextHelp';
-import { fieldLogicalName, type FieldInfo, type PresenceEntry } from './model';
+import { fieldLogicalName, type FieldInfo } from './model';
+import type { PresenceEntry } from './presence';
 import { SkeletonLine } from './Skeleton';
 
 // Felddefinition und tatsächliche Belegung getrennt anzeigen (plan

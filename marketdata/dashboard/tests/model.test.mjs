@@ -5,12 +5,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  aggregatePresence, outsideWindowBounds, resolveSnapshots,
+  outsideWindowBounds, resolveSnapshots,
   sectionState, summarizeSections,
 } from '../src/components/infocard/model.ts';
-// WHY Direktimport: coverageDisplay lebt in coverage.ts (300-Zeilen-
-// Modularisierung); Node-ESM löst extensionlose Re-Exports nicht auf.
+// WHY Direktimporte: coverageDisplay/aggregatePresence leben in eigenen
+// Modulen coverage.ts/presence.ts (Modularisieren statt kürzen);
+// Node-ESM löst extensionlose Re-Exports nicht auf.
 import { coverageDisplay } from '../src/components/infocard/coverage.ts';
+import { aggregatePresence } from '../src/components/infocard/presence.ts';
 
 const snap = (id, createdAt, start, end) => ({
   snapshotId: id, createdAt, start, end, barObjectCount: 1, bytes: 10,
@@ -101,6 +103,32 @@ test('summarizeSections: Teilweise geprüft listet geprüfte und fehlende Abschn
   assert.deepEqual(s.missing, ['Bestand', 'Belegung']);
   const all = summarizeSections({ Stände: 'ready', Bestand: 'ready' });
   assert.deepEqual(all.missing, []);
+});
+
+// Fixplan §2: strukturierte Feldwerte schlagen den Reason-Text; alte
+// Antworten ohne Struktur fallen nur bei eindeutig lesbarem Reason zurück.
+test('aggregatePresence: structured counts win over reason, zero rows stay distinct', () => {
+  const rows = [
+    // Reason lügt (missing=9), strukturiert sagt 0/0 mit fieldId → vorhanden.
+    [{ seriesId: 's', metricId: 'field-missing', validCount: 3, excludedCount: 0, fieldId: 'volume', missingCount: 0, nullCount: 0, observedRows: 3, reason: 'missing=9 null=9 field=volume' }],
+    // 0-Zeilen-Zeile mit stabiler Feldkennung → "keine auswertbaren Zeilen".
+    [{ seriesId: 's', metricId: 'field-missing', validCount: 0, excludedCount: 0, fieldId: 'open', missingCount: 0, nullCount: 0, observedRows: 0, reason: 'missing=0 null=0 field=open no observed rows' }],
+    // Alte Antwort ohne Struktur, Reason eindeutig → Fallback greift.
+    [{ seriesId: 's', metricId: 'field-missing', validCount: 4, excludedCount: 1, reason: 'missing=1 null=0 field=close' }],
+  ];
+  const out = aggregatePresence(rows, ['volume', 'open', 'close', 'high']);
+  assert.deepEqual(out.map((p) => p.state), ['present', 'unknown', 'missing', 'unknown']);
+  assert.match(out[1].text, /keine auswertbaren Zeilen/);
+  assert.equal(out[1].observedRows, 0);
+  assert.match(out[2].text, /missing=1, null=0/);
+  assert.equal(out[3].text, 'unbekannt');
+});
+
+test('aggregatePresence: each (stand, field) contributes exactly once', () => {
+  const row = { seriesId: 's', metricId: 'field-missing', validCount: 5, excludedCount: 1, fieldId: 'volume', missingCount: 1, nullCount: 0, observedRows: 6, reason: 'missing=1 null=0 field=volume' };
+  // Dublette im selben Stand wird ignoriert; zweiter Stand zählt einmal dazu.
+  const out = aggregatePresence([[row, row], [row]], ['volume']);
+  assert.match(out[0].text, /fehlt \(2 von 12; missing=2, null=0\)/);
 });
 
 test('outsideWindowBounds: Grenzen nur, wenn alle Stände außerhalb liegen', () => {

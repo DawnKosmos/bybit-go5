@@ -10,17 +10,11 @@ import { StockBar } from './StockBar';
 import { SectionStatus, buildSectionRows } from './SectionStatus';
 import { errLabel } from './file';
 import {
-  aggregatePresence, fieldLogicalName, outsideWindowBounds, resolveSnapshots,
+  assetLabel, fieldLogicalName, outsideWindowBounds, resolveSnapshots,
   type CoverageItem, type FieldInfo, type QualityRow, type SnapshotInfo,
 } from './model';
+import { aggregatePresence } from './presence';
 import { formatUtc } from './coverage';
-
-const assetNames: Readonly<Record<string, string>> = {
-  ADA: 'Cardano', BTC: 'Bitcoin', ETH: 'Ether', SOL: 'Solana', USDC: 'USD Coin', USDT: 'Tether',
-};
-
-const assetLabel = (ticker: string) => Object.hasOwn(assetNames, ticker)
-  ? `${ticker} (${assetNames[ticker]})` : ticker;
 
 export interface InfoCardProps {
   cfg: DashboardConfig;
