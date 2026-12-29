@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"log"
 	"runtime"
 	"sync"
 	"time"
@@ -166,9 +167,15 @@ func (w *Worker) sleep(d time.Duration) {
 }
 
 // Start launches the job (or runs it synchronously in tests).
+// WHY log instead of returning the RunJob error: Start has no error
+// return (stable public interface), but a failed job must never vanish
+// silently — RunJob persists the terminal state/error where possible,
+// and anything it could not persist is logged here (task 04).
 func (w *Worker) Start(jobID string) {
 	if w.Synchronous {
-		_ = w.RunJob(context.Background(), jobID)
+		if err := w.RunJob(context.Background(), jobID); err != nil {
+			log.Printf("worker: job %s finished with error: %v", jobID, err)
+		}
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -180,7 +187,9 @@ func (w *Worker) Start(jobID string) {
 	w.mu.Unlock()
 	go func() {
 		defer cancel()
-		_ = w.RunJob(ctx, jobID)
+		if err := w.RunJob(ctx, jobID); err != nil {
+			log.Printf("worker: job %s finished with error: %v", jobID, err)
+		}
 	}()
 }
 

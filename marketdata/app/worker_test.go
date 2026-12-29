@@ -2,7 +2,9 @@ package app_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -253,6 +255,44 @@ func TestPauseResumeAndBudgetPause(t *testing.T) {
 	_, aerr = r.dispatch("job_resume", map[string]any{"jobId": job.ID, "expectedVersion": mustVersion(t, r, job.ID), "idempotencyKey": "resume2"})
 	if aerr == nil || aerr.Code != domain.ErrInvalidState {
 		t.Fatalf("terminal resume: %+v", aerr)
+	}
+}
+
+// failSetJobErrorStore simulates a broken error-persistence path: every
+// SetJobError fails, everything else delegates to the real store.
+type failSetJobErrorStore struct{ app.JobStore }
+
+func (f failSetJobErrorStore) SetJobError(jobID, msg string) error {
+	return errors.New("simulated persistence failure")
+}
+
+// Task 04 regression cover: a job whose error cannot be persisted must
+// surface that failure to the RunJob caller, not fail silently.
+func TestRunJobSurfacesJobErrorPersistFailure(t *testing.T) {
+	r := newRig(t)
+	r.fake.failN = 99 // non-retryable failure on first fetch
+	plan := r.makePlan(t, "history", map[string]any{"maxRequests": 10.0, "maxBytes": 1e9})
+	job := app.Job{ID: "job_persistfail", ActorID: r.actor.ID, Kind: "fetch",
+		State: app.JobQueued, Version: 1, PlanID: plan.ID, ProviderID: "bybit",
+		BudgetRequests: 10, BudgetBytes: 1000000000}
+	if _, _, err := r.store.CreateJobIdempotent(job, "fetch_start", "idem-persistfail", "hash-pf"); err != nil {
+		t.Fatal(err)
+	}
+	w := &app.Worker{
+		Store: failSetJobErrorStore{r.store}, Fetcher: r.fake, Publisher: r.store,
+		Clock: app.FixtureClock{T: t0.Add(2 * time.Hour)}, Sleep: func(time.Duration) {},
+	}
+	err := w.RunJob(context.Background(), job.ID)
+	if err == nil {
+		t.Fatal("RunJob must return the persistence failure, got nil")
+	}
+	if !strings.Contains(err.Error(), "persist") {
+		t.Fatalf("err=%v want mention of the persistence failure", err)
+	}
+	// The job still reached its terminal state via the transition path.
+	got, found, gerr := r.store.GetJob(job.ID)
+	if gerr != nil || !found || got.State != app.JobFailed {
+		t.Fatalf("job after RunJob: %+v found=%v err=%v", got, found, gerr)
 	}
 }
 

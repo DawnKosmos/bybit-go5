@@ -110,6 +110,15 @@ func run() error {
 	}
 	defer st.Close()
 
+	// WHY recover at startup: jobs a previous process left running have
+	// no owner anymore; fail/queue them visibly instead of letting them
+	// claim work forever (task 04).
+	if n, err := st.RecoverInterruptedJobs(); err != nil {
+		return fmt.Errorf("recover interrupted jobs: %w", err)
+	} else if n > 0 {
+		log.Printf("marketdata: recovered %d interrupted job(s) from previous process", n)
+	}
+
 	// Seed the instruments the dashboard offers first (spot PT1M).
 	// WHY ids instr_spot_<symbol>: the dashboard selection carries the
 	// instruments_list instrumentId verbatim as seriesId, and the Bybit

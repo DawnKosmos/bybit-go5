@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -35,7 +36,12 @@ func (w *Worker) RunJob(ctx context.Context, jobID string) error {
 		for _, fr := range sp.Fetch {
 			for day := startOfDay(fr.Start); !day.After(fr.End); day = day.AddDate(0, 0, 1) {
 				if err := w.Store.AddReservation(sp.SeriesID, day.Format("2006-01-02"), jobID); err != nil {
-					_ = w.Store.SetJobError(jobID, err.Error()+" (waiting for reservation)")
+					// WHY propagate the persist failure: staying queued is
+					// legitimate, but only visibly — a swallowed SetJobError
+					// would hide both the wait reason and the broken store.
+					if serr := w.Store.SetJobError(jobID, err.Error()+" (waiting for reservation)"); serr != nil {
+						return fmt.Errorf("job %s: record reservation wait: %w (wait reason: %v)", jobID, serr, err)
+					}
 					return nil // stays queued; a later Start retries
 				}
 			}
@@ -157,7 +163,11 @@ func (w *Worker) fetchUnit(ctx context.Context, job Job, plan Plan, sp SeriesPla
 		// Budget BEFORE transport; unknown sizes count (03). A refused
 		// booking pauses the job with LIMIT instead of fetching anyway.
 		if err := w.Store.BookBudget(job.ID, estBytes); err != nil {
-			_ = w.pauseFor(job, err.Error())
+			// WHY keep the pause error in the message: if pausing itself
+			// failed, the LIMIT reason alone would misdescribe the state.
+			if perr := w.pauseFor(job, err.Error()); perr != nil {
+				return false, fmt.Sprintf("%v (pause failed: %v)", err, perr)
+			}
 			return false, err.Error()
 		}
 		page, err := w.Fetcher.FetchPage(ctx, sp.SeriesID, sp.Symbol, chunk.Start, chunk.End)
@@ -166,14 +176,24 @@ func (w *Worker) fetchUnit(ctx context.Context, job Job, plan Plan, sp SeriesPla
 			if _, perr := w.Publisher.PublishBarsPage(job.ID, sp.SeriesID, snap, domain.FormatUTC(chunk.End), page.Bars, page.Raw); perr != nil {
 				return false, "publish failed: " + perr.Error()
 			}
-			_ = w.Store.SetCheckpoint(job.ID, domain.FormatUTC(chunk.End))
+			// WHY fail the unit on checkpoint error: the page is stored,
+			// but without the checkpoint a resume would re-fetch it —
+			// silently continuing would hide that divergence.
+			if cerr := w.Store.SetCheckpoint(job.ID, domain.FormatUTC(chunk.End)); cerr != nil {
+				return false, fmt.Sprintf("checkpoint failed: %v", cerr)
+			}
 			return true, ""
 		}
 		fe, ok := err.(*FetchError)
 		if !ok || !fe.Retryable || attempt >= MaxRetries {
 			msg := err.Error()
 			if ok {
-				_ = w.Store.SetJobError(job.ID, msg)
+				// WHY surface persist failures inside the message: the
+				// caller (finish) persists the terminal error again, but
+				// the first failed write must not vanish silently.
+				if serr := w.Store.SetJobError(job.ID, msg); serr != nil {
+					msg = fmt.Sprintf("%s (persisting job error failed: %v)", msg, serr)
+				}
 			}
 			return false, msg
 		}
@@ -246,22 +266,43 @@ func (w *Worker) transition(job Job, to string) (Job, error) {
 }
 
 func (w *Worker) pauseFor(job Job, reason string) error {
-	_ = w.Store.SetJobError(job.ID, reason)
+	// WHY errors.Join: a failed pause must report every broken step, not
+	// the last one — silently dropping SetJobError/ReleaseReservations
+	// failures left jobs paused-without-error or still holding
+	// reservations (task 04).
+	var errs []error
+	if err := w.Store.SetJobError(job.ID, reason); err != nil {
+		errs = append(errs, fmt.Errorf("set job error: %w", err))
+	}
 	cur := job
 	var err error
 	if cur.State == JobRunning || cur.State == JobQueued || cur.State == JobRetryWait {
 		if cur, err = w.transition(cur, JobPausing); err != nil {
-			return err
+			return errors.Join(append(errs, err)...)
 		}
 	}
-	_, err = w.transition(cur, JobPaused)
-	_ = w.Store.ReleaseReservations(job.ID)
-	return err
+	if _, err = w.transition(cur, JobPaused); err != nil {
+		errs = append(errs, err)
+	}
+	if err := w.Store.ReleaseReservations(job.ID); err != nil {
+		errs = append(errs, fmt.Errorf("release reservations: %w", err))
+	}
+	return errors.Join(errs...)
 }
 
 func (w *Worker) finish(job Job, state, msg string) error {
-	_ = w.Store.SetJobError(job.ID, msg)
-	_ = w.Store.ReleaseReservations(job.ID)
-	_, err := w.transition(job, state)
-	return err
+	// WHY errors.Join: the terminal error must reach the caller even
+	// when persisting it failed — a job that failed without a trace is
+	// exactly the silent failure task 04 forbids.
+	var errs []error
+	if err := w.Store.SetJobError(job.ID, msg); err != nil {
+		errs = append(errs, fmt.Errorf("set job error: %w", err))
+	}
+	if err := w.Store.ReleaseReservations(job.ID); err != nil {
+		errs = append(errs, fmt.Errorf("release reservations: %w", err))
+	}
+	if _, err := w.transition(job, state); err != nil {
+		errs = append(errs, err)
+	}
+	return errors.Join(errs...)
 }

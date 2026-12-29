@@ -3,6 +3,7 @@ package storage
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -220,6 +221,58 @@ func (s *Store) AddReservation(seriesID, utcDay, jobID string) error {
 		}
 	}
 	return err
+}
+
+// RecoverInterruptedJobs reconciles jobs left non-terminal by a dead
+// process. WHY at startup: a "running" job has no live worker after a
+// restart — leaving it running would claim work that nobody executes
+// (task 04). Legal automaton edges drive the recovery:
+//
+//	running    -> failed    (no worker owns it; error recorded)
+//	pausing    -> paused    (only legal edge; operator may resume)
+//	cancelling -> cancelled (only legal edge)
+//	retry_wait -> queued    (legal edge; safe to re-drive)
+//
+// Queued jobs are untouched (never started). Terminal jobs are
+// untouched. Returns how many jobs were recovered; a second call right
+// after returns 0 (idempotent).
+func (s *Store) RecoverInterruptedJobs() (int, error) {
+	target := map[string]string{
+		app.JobRunning:    app.JobFailed,
+		app.JobPausing:    app.JobPaused,
+		app.JobCancelling: app.JobCancelled,
+		app.JobRetryWait:  app.JobQueued,
+	}
+	recovered := 0
+	var errs []error
+	for from, to := range target {
+		jobs, err := s.ListJobs(from, "")
+		if err != nil {
+			return recovered, fmt.Errorf("list %s jobs: %w", from, err)
+		}
+		for _, j := range jobs {
+			if to == app.JobFailed || to == app.JobCancelled {
+				// WHY record before transitioning: the failed/cancelled
+				// state must explain itself after restart, not look like
+				// an ordinary outcome. A failed write joins the returned
+				// errors instead of vanishing.
+				if err := s.SetJobError(j.ID, "interrupted by restart: no live worker owned this job (recovered at startup)"); err != nil {
+					errs = append(errs, fmt.Errorf("record restart error for job %s: %w", j.ID, err))
+				}
+			}
+			if _, err := s.TransitionJob(j.ID, j.Version, to); err != nil {
+				errs = append(errs, fmt.Errorf("recover job %s %s->%s: %w", j.ID, from, to, err))
+				continue
+			}
+			if app.JobTerminal(to) {
+				if err := s.ReleaseReservations(j.ID); err != nil {
+					errs = append(errs, fmt.Errorf("release reservations for recovered job %s: %w", j.ID, err))
+				}
+			}
+			recovered++
+		}
+	}
+	return recovered, errors.Join(errs...)
 }
 
 func (s *Store) ReleaseReservations(jobID string) error {
