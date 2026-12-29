@@ -1,3 +1,4 @@
+import { ContextHelp } from '../ContextHelp';
 import { coverageDisplay, type CoverageItem } from './model';
 import { SkeletonLine } from './Skeleton';
 
@@ -14,7 +15,7 @@ export function StockBar({ item, loading, error }: { item?: CoverageItem; loadin
   if (error) {
     return (
       <div style={{ display: 'grid', gap: 4 }}>
-        <div className="md-label">Bestand im Zeitraum</div>
+        <span className="md-context-row" style={{ display: 'inline-flex' }}><span className="md-label">Bestand im Zeitraum</span><ContextHelp topic="Bestand im Zeitraum">Der Balken zeigt lokal gespeicherte Minuten. Rot markiert bestätigte Lücken, Grün belegte Minuten. Bei Schraffur ist offen, wie viele Minuten zu erwarten sind. Ob Bybit weitere Daten liefert, zeigt erst der Abruf.</ContextHelp></span>
         <div className="md-err" role="alert">Bestand nicht lesbar: {error}</div>
       </div>
     );
@@ -22,7 +23,7 @@ export function StockBar({ item, loading, error }: { item?: CoverageItem; loadin
   if (loading) {
     return (
       <div style={{ display: 'grid', gap: 4 }} aria-busy="true">
-        <div className="md-label">Bestand im Zeitraum</div>
+        <span className="md-context-row" style={{ display: 'inline-flex' }}><span className="md-label">Bestand im Zeitraum</span><ContextHelp topic="Bestand im Zeitraum">Der Balken zeigt lokal gespeicherte Minuten. Rot markiert bestätigte Lücken, Grün belegte Minuten. Bei Schraffur ist offen, wie viele Minuten zu erwarten sind. Ob Bybit weitere Daten liefert, zeigt erst der Abruf.</ContextHelp></span>
         <SkeletonLine height={18} />
         <SkeletonLine width="60%" />
       </div>
@@ -31,7 +32,7 @@ export function StockBar({ item, loading, error }: { item?: CoverageItem; loadin
   const d = coverageDisplay(item);
   return (
     <div style={{ display: 'grid', gap: 4 }}>
-      <div className="md-label">Bestand im Zeitraum</div>
+      <span className="md-context-row" style={{ display: 'inline-flex' }}><span className="md-label">Bestand im Zeitraum</span><ContextHelp topic="Bestand im Zeitraum">Der Balken zeigt lokal gespeicherte Minuten. Rot markiert bestätigte Lücken, Grün belegte Minuten. Bei Schraffur ist offen, wie viele Minuten zu erwarten sind. Ob Bybit weitere Daten liefert, zeigt erst der Abruf.</ContextHelp></span>
       <div
         role="img"
         aria-label={`Bestand: ${d.summary}`}

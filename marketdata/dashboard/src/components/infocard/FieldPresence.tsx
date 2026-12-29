@@ -1,3 +1,4 @@
+import { ContextHelp } from '../ContextHelp';
 import { fieldLogicalName, type FieldInfo, type PresenceEntry } from './model';
 import { SkeletonLine } from './Skeleton';
 
@@ -16,7 +17,7 @@ export function FieldPresence({
 }) {
   return (
     <div style={{ display: 'grid', gap: 4 }}>
-      <div className="md-label">Felddefinition und Belegung</div>
+      <span className="md-context-row" style={{ display: 'inline-flex' }}><span className="md-label">Felddefinition und Belegung</span><ContextHelp topic="Felddefinition und Belegung">Der Feldkatalog beschreibt, was die Quelle liefern kann. Die Belegung zählt Werte im ausgewählten Datenstand. Ein Volumen von 0 ist ein Messwert. Ein fehlender Wert lässt die gehandelte Menge offen.</ContextHelp></span>
       {loading && fields.length === 0 && (
         <div style={{ display: 'grid', gap: 4 }} aria-busy="true">
           {/* WHY three skeleton rows: roughly the catalog size, so the

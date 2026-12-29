@@ -147,12 +147,12 @@ export function InfoCard({ cfg, sel, patch, instrument, capabilityId, onClose }:
 
       <div style={{ display: 'grid', gap: 2, fontSize: 12 }}>
         <div>
-          <span className="md-label">Capability</span> <span className="md-value">{capabilityId || '—'}</span>
+          <span className="md-context-row" style={{ display: 'inline-flex' }}><span className="md-label">Capability</span><ContextHelp topic="Capability">Dieses Kürzel beschreibt die Datenquelle. Bei bybit.spot.bars.pt1m steht spot für den Kassamarkt und PT1M für den Abstand von einer Minute. Das gewählte Instrument legt fest, welches Handelspaar du abfragst.</ContextHelp></span> <span className="md-value">{capabilityId || '—'}</span>
           <span> · </span>
-          <span className="md-label">Datenstand</span> <span className="md-value tabular">{standText}</span>
+          <span className="md-context-row" style={{ display: 'inline-flex' }}><span className="md-label">Datenstand</span><ContextHelp topic="Datenstand">Ein Datenstand hält fest, welche gespeicherten Abschnitte du auswertest. Wählst du einen älteren Stand, können später geladene Minuten im Bestand grün sein und im gewählten Export fehlen.</ContextHelp></span> <span className="md-value tabular">{standText}</span>
         </div>
         <div>
-          <span className="md-label">Listing UTC</span>{' '}
+          <span className="md-context-row" style={{ display: 'inline-flex' }}><span className="md-label">Listing UTC</span><ContextHelp topic="Listing UTC">Zeitpunkt, ab dem dieses Paar am Handelsplatz gelistet war. Die Bybit-Spotliste liefert hier kein Startdatum. Die erste lokal gespeicherte Minute belegt nur, dass für diesen Zeitpunkt Daten vorliegen.</ContextHelp></span>{' '}
           <span className="md-value">{instrument.listingEpoch || 'Kein Datum vom Handelsplatz'}</span>
           <span> · </span>
           <span className="md-label">Felder</span> <span className="md-value tabular">{fieldListText}</span>
