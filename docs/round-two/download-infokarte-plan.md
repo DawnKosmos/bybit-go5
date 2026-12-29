@@ -1,10 +1,7 @@
 # Plan: Download-Flow + Instrument-Infokarte (bybit-go5 marketdata)
 
 Datum: 2026-12-29 · Branch: `dev/data-monster` · Status: **Plan, noch kein GO zur Umsetzung**
-Repo-Ort: `docs/round-two/download-infokarte-plan.md` (kanonisch im Repo ab Sync;
-Arbeitskopie: `Agenten-System/Arbeitsbereiche/opencode-maintainer/2026-12-29-bybit-go5-download-infokarte-plan.md`).
-Reihenfolge: erst Branch-Sync durch Sebastian (Push, Owner-Aktion), dann ist diese Datei
-per lokalem Commit auf `dev/data-monster` festzuschreiben.
+Repo-Ort: `docs/round-two/download-infokarte-plan.md` (kanonisch).
 Auftraggeber-Intent (Sebastian, 2026-12-29, STT sinngemäß bereinigt) ist in §1 wörtlich festgehalten; §8–§10 machen ihn entscheidbar und testbar.
 
 ---
@@ -79,7 +76,7 @@ Download-Button: **„Fehlende Daten laden“** und **„Datei herunterladen“*
 ## 4. Zielbild (UX, verbindlich)
 
 ```
-Kopfzeile:  [Provider ▾ bybit] [Inspektor öffnen]        ← sonst nichts
+Kopfzeile:  [Provider ▾ bybit]        ← sonst nichts
 Hauptbereich „Quellen und Märkte“:
   [Capability ▾] [Suche: Instrument filtern____]
   ┌ BTCUSDT ............ bedient ┐   ← Klick auf Name öffnet Infokarte
@@ -106,8 +103,33 @@ Infokarte (immer nur eine offen, ersetzt die Zeile nach Aufklappen):
 
 Regeln: Auswahländerung (Zeitraum/Instrument/Profil/Felder) verwirft Vorschau und
 Plan sofort (Stale-Schutz); Buttons sind während eines Laufs gesperrt; nach Lade-Ende
-wird der Bestand neu gelesen (Balken wird grün — das ist der sichtbare Beleg);
+wird der Bestand neu gelesen (nur bestätigte Slots werden grün);
 Fehlermeldungen erscheinen in der Karte (kein stiller Zustand).
+
+### 4.1 Verbindliche Regeln für Bestand und Export
+
+- Die Karte arbeitet mit genau einer Serie aus Provider, Capability und Instrument.
+  Die Spot-Liste darf keine Auswahl für eine andere Marktart begründen. Bei fehlender
+  Zuordnung den Grund anzeigen und beide Aktionen sperren.
+- Alle Schritte verwenden dasselbe UTC-Fenster [Start, Ende) im Raster der Serie.
+  Ende muss nach Start liegen. Unbekannter Bestand (laufende Abfrage oder Fehler)
+  erhält weder Rot noch Grün. Erst bestätigte Lücken oder als fehlerhaft erkannte
+  Slots sind rot und nachladbar. Auch ein leerer Katalog erlaubt den Erstabruf
+  ohne Snapshot. Vor dem Abruf inzwischen gefüllte Lücken auslassen oder neu planen.
+- Nach Erfolg, Abbruch oder Fehler Bestand und Stände neu lesen. Bereits gespeicherte
+  Abschnitte zählen weiter. Verspätete Antworten dürfen eine geänderte Auswahl
+  auch nach Schließen und Wiederöffnen der Karte nicht überschreiben.
+- Der Balken zeigt den aktuellen Katalog. Die Dateivorschau bezieht sich auf den
+  ausgewählten Datenstand. „Neuester Stand“ umfasst alle zu diesem Stand gültigen
+  Abschnitte im Fenster. Bei abschnittsweisen Snapshots die zugehörigen IDs gemeinsam
+  pinnen. Jeder erwartete Slot muss genau einmal enthalten sein. Bei Lücken oder
+  uneindeutigen Überschneidungen den Export mit Grund sperren. Ältere Stände
+  niemals mit späteren Abschnitten ergänzen. Standwechsel verwirft die Vorschau.
+- Felddefinition und tatsächliche Belegung getrennt anzeigen. Fehlt ein Nachweis
+  für Belegung oder Ursache, „unbekannt“ anzeigen. Ein gesetzter Wert 0 zählt als vorhanden.
+- Vorschau und Start verwenden dieselben Snapshot-IDs, Felder, Profil und Zeitgrenzen.
+  Erst nach erfolgreichem Abschluss des zugehörigen Exportjobs dessen Artefakt abrufen.
+  Vor dem Speichern den Hash der dekodierten Bytes mit dem Exportergebnis vergleichen.
 
 ## 5. Datenfluss (Ende-zu-Ende)
 
@@ -121,21 +143,20 @@ Fehlermeldungen erscheinen in der Karte (kein stiller Zustand).
 4. Datei: `export_preview{snapshotIds, profile, range, fieldIds, recipe:{}}`
    (server-seitig Qualität/Zeilen/Bytes) → `export_start{planId, planHash,
    idempotencyKey}` → CAS-Artefakt (`artifactHash`) → neu `artifact_download`
-   liefert Bytes+Dateiname+SHA-256 → Browser `fetch→blob→<a download>` (CSRF-Header
+   liefert Base64+Dateiname+SHA-256 → Browser `fetch→Base64 dekodieren→Blob→<a download>` (CSRF-Header
    geht nur so), Dateiname z. B. `bybit_spot_BTCUSDT_2026-01-01_2026-01-02_new-csv.csv`.
 
 ## 6. Umsetzung in Phasen
 
 - **Phase 1 — Backend, zwei neue Read-Ops** (klein, additiv):
   `snapshots_list{seriesId}` (Stände zur Serie, aus `manifests`+`bar_objects`) und
-  `artifact_download{artifactId}` (Bytes aus CAS `GetBytes`, Dateiname aus
-  Profil+Hash, SHA-256; Rechte-Gate `read` wie alle Ops). Go-Tests: Rechte,
+  `artifact_download{artifactId}` (Bytes aus CAS `GetBytes`, Dateiname gemäß §5.4, SHA-256; Rechte-Gate `read` wie alle Ops). Go-Tests: Rechte,
   Nicht-gefunden, Byte-Roundtrip, Feld-/Profil-Fehler bleiben sichtbar.
   *Gate:* marketdata `go test ./...` grün, neue Tests rot→grün belegt.
 - **Phase 2 — Infokarte als Arbeitsfläche** (Frontend, der eigentliche Bau):
   `SourcesView`: Instrument-Knopf öffnet/schließt die Karte (nur eine offen; Auswahl =
   `seriesId` setzen wie heute); Inhalt nach §4 (Metadaten aus bestehenden Ops,
-  `UtcRangePicker` aus der Kopfzeile hierher, Kopfzeile = nur Provider + Inspektor);
+  `UtcRangePicker` aus der Kopfzeile hierher, Kopfzeile = nur Provider);
   Bestand-Balken (grün/rot aus `coverage_get`-Slots/Lücken) + Feld-Präsenz
   (`fields_list`; fehlendes Feld mit Grund, z. B. „volume: vom Provider für dieses
   Instrument nicht geliefert“ als Datenfakt, kein erfundener Text);
@@ -173,18 +194,24 @@ Fehlermeldungen erscheinen in der Karte (kein stiller Zustand).
 ## 8. Akzeptanzkriterien (messbar)
 
 - Instrument wählen ⇒ genau eine Infokarte offen; schließen möglich; Kopfzeile hat
-  nur Provider (+Inspektor).
+  nur Provider. Der Inspektor bleibt außerhalb der Kopfzeile erreichbar.
 - Zeitraum in der Karte ändern ⇒ Bestand-Balken, Vorschau und Lade-Plan werden
   verworfen/neu gelesen; kein alter Stand wird exportiert/geladen (Plan-Hash-Gate).
 - Bestand: grün = vorhandene Slots, rot = Lücken im Fenster; Zahlen
   (vorhanden/fehlt) und Lückenliste stimmen mit `coverage_get` überein.
 - „Fehlende Daten laden“ bei vollem Bestand: Plan weist alles als vorhanden aus,
-  **kein** Provider-Abruf; bei Lücken: nur Fehlendes wird geladen, danach Balken grün.
+  **kein** Provider-Abruf; bei Lücken: nur Fehlendes wird geladen, danach nur bei vollständiger Deckung durchgehend grün.
 - „Datei herunterladen“: nur bei `qualityDecision=pass`; erzeugte Datei enthält
   exakt Zeitraum+Felder der Karte; Dateiname enthält Serie/Zeitraum/Profil;
   SHA-256 der Datei = `artifactHash` aus `export_start`.
 - Fehler (Provider down, Qualität fail, Datei fehlt) sind in der Karte sichtbar —
-  kein stiller Erfolg, kein Download falscher/beiger Daten.
+  kein stiller Erfolg, kein Download falscher oder unvollständiger Daten.
+- Abnahme über zwei getrennt geladene Abschnitte mit einer Lücke dazwischen.
+  Nur die Lücke nachladen. Der aktuelle Export enthält alle drei Abschnitte ohne
+  doppelte Grenzzeilen und ohne Slot am exklusiven Ende. Ein älterer unvollständiger
+  Stand bleibt für dieses Fenster gesperrt, auch bei grünem Katalog.
+- Teilabbruch und Kartenwechsel testen. Nur Restlücken erneut laden, verspätete
+  Ergebnisse ignorieren. Bei abweichendem Hash keine Datei speichern.
 - Tests: marketdata Go-Suite grün inkl. neuer Op-Tests; Frontend-Build grün;
   `git status` nach Testlauf sauber (keine Test-Artefakte im Repo).
 - Commit(s) lokal auf `dev/data-monster`; Push/Merge bleibt bei Sebastian.
