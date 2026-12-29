@@ -30,7 +30,7 @@ type Service struct {
 	ParquetWriter func(w io.Writer, bars []domain.Bar) error
 	// MLWriter writes ML examples as Parquet (A6); nil disables ml mode.
 	MLWriter      func(w io.Writer, examples []compute.MLExample) error
-	Audit         AuditPort                                                     // optional A7; nil skips append-only audit
+	Audit         AuditPort                                                     // append-only audit; nil refuses mutating ops (task 06), reads stay available
 	DeletePlans   DeletePlanPort                                                // optional A7; nil fails delete ops closed
 	Maintenance   MaintenancePort                                               // optional A7; nil fails maintenance_report closed
 	OperatorCheck func(operatorID, planID, planHash string, now time.Time) bool // 09 R3: independent operator channel
@@ -61,11 +61,36 @@ type CapabilityItem struct {
 	Status         string `json:"status"` // implemented|unavailable
 }
 
+// mutatingOps are the operations whose handlers persist state (plans,
+// jobs, artifacts, reports, deletions). WHY an explicit set instead of
+// a right heuristic: several *_preview handlers persist plans, while
+// some non-read rights (sample) are pure reads — the set must match
+// actual handler side effects, verified per handler.
+var mutatingOps = map[string]bool{
+	"discovery_refresh": true, "availability_probe": true,
+	"fetch_plan": true, "fetch_start": true,
+	"job_pause": true, "job_resume": true, "job_cancel": true,
+	"curate_preview": true, "curate_start": true,
+	"export_preview": true, "export_start": true,
+	"delete_preview": true, "delete_confirm": true,
+	"recipe_preview": true, "recipe_save": true, "recipe_run": true,
+	"maintenance_report": true,
+}
+
 // Dispatch executes one request through: lookup -> schema -> rights ->
 // handler. The request ID is always server-generated when absent.
 // Dispatch records an append-only audit entry for every request after
 // the gate decision (07/E7). WHY wrapper: no handler can bypass audit
 // on an early return; request params are never persisted.
+//
+// Audit contract (task 06): a mutating operation is refused before its
+// handler runs when no audit path is configured, so a mutation without
+// an audit trail cannot happen through this service. Mutation and
+// audit append are two separate writes (the storage ports expose no
+// shared transaction), so they are journalized rather than atomic: if
+// the append fails after dispatch, the caller receives a visible
+// UNAVAILABLE error instead of a silent success — the mutation is
+// flagged, never hidden.
 func (s *Service) Dispatch(req Request) (Envelope, *domain.AppError) {
 	env, aerr := s.dispatchInner(req)
 	if s.Audit != nil {
@@ -78,10 +103,21 @@ func (s *Service) Dispatch(req Request) (Envelope, *domain.AppError) {
 		if aerr != nil {
 			outcome, code = "FAIL", string(aerr.Code)
 		}
-		_ = s.Audit.AppendAudit(AuditEntry{
+		if err := s.Audit.AppendAudit(AuditEntry{
 			Timestamp: env.Timestamp, RequestID: env.RequestID, ActorID: req.Actor.ID,
 			OperationID: op, Outcome: outcome, ErrorCode: code, Right: right,
-		})
+		}); err != nil {
+			auditErr := &domain.AppError{Code: domain.ErrUnavailable,
+				Message: "audit persistence failed: " + err.Error(), RequestID: env.RequestID}
+			if aerr == nil {
+				// WHY fail the response: reporting success while the
+				// audit entry is missing would fabricate a trail.
+				return env, auditErr
+			}
+			// Keep the original fachlicher Fehler; the audit failure is
+			// appended so both remain visible to the caller.
+			aerr.Message += "; audit persistence failed: " + err.Error()
+		}
 	}
 	return env, aerr
 }
@@ -115,6 +151,13 @@ func (s *Service) dispatchInner(req Request) (Envelope, *domain.AppError) {
 	}
 	if !op.Implemented {
 		return env, withReqID(domain.Unavailable(op.ID), reqID)
+	}
+	if mutatingOps[op.ID] && s.Audit == nil {
+		// WHY fail closed before the handler: without an audit path the
+		// mutation would leave no Nachweis; refusing here is the only
+		// point where prevention is still possible (task 06).
+		return env, withReqID(&domain.AppError{Code: domain.ErrUnavailable,
+			Message: "audit log required for mutating operation " + op.ID}, reqID)
 	}
 	switch op.ID {
 	case "quality_get":

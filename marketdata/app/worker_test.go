@@ -72,6 +72,9 @@ func newRig(t *testing.T) *rig {
 	}
 	fake := &fakeFetcher{}
 	svc := app.NewService(app.FixtureClock{T: t0.Add(2 * time.Hour)})
+	// WHY Audit attached: mutating ops now fail closed without an audit
+	// path (task 06); the rig exercises real mutations end to end.
+	svc.Audit = st
 	svc.Jobs = st
 	svc.Coverage = st
 	svc.Worker = &app.Worker{
