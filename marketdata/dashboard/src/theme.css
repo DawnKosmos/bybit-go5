@@ -43,7 +43,11 @@ body { font: 13px/1.45 ui-sans-serif, system-ui, -apple-system, sans-serif; }
 .md-shell { display: grid; grid-template-columns: 216px minmax(0, 1fr) 320px; grid-template-rows: auto 1fr auto; height: 100%; gap: 8px; padding: 8px; }
 .md-nav, .md-main, .md-inspector, .md-top, .md-jobs { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
 .md-nav { grid-row: 1 / 4; padding: 8px; overflow: auto; }
-.md-top { grid-column: 2 / 4; padding: 8px 12px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+/* WHY column+nowrap (Sebastian, 2026-12-29): the top widget keeps its
+   three rows (provider / Start / Ende) at every window width; the old
+   flex-wrap collapsed to one stretched line when maximized. */
+.md-top { grid-column: 2 / 4; padding: 8px 12px; display: flex; flex-direction: column; flex-wrap: nowrap; gap: 8px; align-items: stretch; }
+.md-top-row { display: flex; gap: 12px; align-items: center; }
 .md-main { grid-column: 2; overflow: auto; padding: 12px; min-width: 0; }
 .md-inspector { grid-column: 3; overflow: auto; padding: 12px; }
 .md-jobs { grid-column: 2 / 4; }

@@ -83,22 +83,28 @@ function Shell({ cfg }: { cfg: DashboardConfig }) {
             aria-current={view === v.id ? 'page' : undefined} onClick={() => setView(v.id)}>{v.label}</button>
         ))}
       </nav>
+      {/* WHY three fixed rows (Sebastian, 2026-12-29): provider row, then
+          Start row, then Ende row — all inside this one top widget. The
+          old flex-wrap top bar collapsed to a single stretched line when
+          the window was maximized; nowrap column rows stay stable. */}
       <header className="md-top">
-        <select aria-label="provider" value={sel.providerId} onChange={(e) => patch({ providerId: e.target.value })}>
-          <option value="bybit">bybit</option>
-        </select>
+        <div className="md-top-row">
+          <select aria-label="provider" value={sel.providerId} onChange={(e) => patch({ providerId: e.target.value })}>
+            <option value="bybit">bybit</option>
+          </select>
+          <button className="md-btn" onClick={() => setInspectorOpen(true)}>Inspektor öffnen</button>
+          <Dialog.Root open={inspectorOpen} onOpenChange={setInspectorOpen}>
+            <Dialog.Portal><Dialog.Overlay style={{ background: '#0008' }} />
+              <Dialog.Content aria-describedby={undefined} style={{ position: 'fixed', inset: '10%', background: 'var(--surface)', padding: 16, border: '1px solid var(--line)' }}>
+                <Dialog.Title className="md-label">Inspektor</Dialog.Title>
+                {inspector}
+                <Dialog.Close className="md-btn">Schließen</Dialog.Close>
+              </Dialog.Content>
+            </Dialog.Portal>
+          </Dialog.Root>
+        </div>
         <UtcRangePicker start={sel.rangeStart} end={sel.rangeEnd}
           onChange={(rangeStart, rangeEnd) => patch({ rangeStart, rangeEnd })} />
-        <button className="md-btn" onClick={() => setInspectorOpen(true)}>Inspektor</button>
-        <Dialog.Root open={inspectorOpen} onOpenChange={setInspectorOpen}>
-          <Dialog.Portal><Dialog.Overlay style={{ background: '#0008' }} />
-            <Dialog.Content aria-describedby={undefined} style={{ position: 'fixed', inset: '10%', background: 'var(--surface)', padding: 16, border: '1px solid var(--line)' }}>
-              <Dialog.Title className="md-label">Inspektor</Dialog.Title>
-              {inspector}
-              <Dialog.Close className="md-btn">Schließen</Dialog.Close>
-            </Dialog.Content>
-          </Dialog.Portal>
-        </Dialog.Root>
       </header>
       <main className="md-main">{render()}</main>
       <aside className="md-inspector md-desktop-inspector" aria-label="Inspektor">{inspector}</aside>

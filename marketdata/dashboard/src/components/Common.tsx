@@ -88,8 +88,14 @@ function utcParts(iso: string): { date: string; time: string; h: number; m: numb
 
 function clamp(n: number, max: number) { return Math.max(0, Math.min(max, Math.floor(n) || 0)); }
 
-// UTC calendar + bounded numeric steppers (05/F4): no free date text,
-// no local DST conversion; picker only proposes values, never fetches.
+// UTC calendar only (05/F4): no free date text, no local DST conversion;
+// picker only proposes values, never fetches.
+// WHY no hour/minute/second steppers (Sebastian, 2026-12-29): the +/−
+// buttons made numbers accidentally switchable; only the calendar date
+// (year/month/day) is changed by the user, the time of day stays fixed
+// at the initial value carried in start/end. WHY rows stacked: Start and
+// Ende are separate rows so the picker reads the same at any window
+// width instead of collapsing onto one line when maximized.
 export function UtcRangePicker({ start, end, onChange }: {
   start: string; end: string; onChange: (start: string, end: string) => void;
 }) {
@@ -98,32 +104,17 @@ export function UtcRangePicker({ start, end, onChange }: {
   useEffect(() => { setS(utcParts(start)); setE(utcParts(end)); }, [start, end]);
   const build = (p: typeof s) => `${p.date}T${String(clamp(p.h, 23)).padStart(2, '0')}:${String(clamp(p.m, 59)).padStart(2, '0')}:${String(clamp(p.s, 59)).padStart(2, '0')}Z`;
   const emit = (nextS: typeof s, nextE: typeof e) => { onChange(build(nextS), build(nextE)); };
-  const step = (which: 's' | 'e', unit: 'h' | 'm' | 's', delta: number) => {
-    const p = which === 's' ? s : e;
-    const max = unit === 'h' ? 23 : 59;
-    const next = { ...p, [unit]: clamp(p[unit] + delta, max) };
-    if (which === 's') emit(next, e); else emit(s, next);
-    if (which === 's') setS(next); else setE(next);
-  };
   return (
-    <div className="tabular" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-      <span className="md-label">UTC-Fenster</span>
+    <div className="tabular" style={{ display: 'grid', gap: 6 }}>
       {(['s', 'e'] as const).map((w) => {
         const p = w === 's' ? s : e;
         return (
           <div key={w} style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
-            <span className="md-label">{w === 's' ? 'Start' : 'Ende exkl.'}</span>
+            <span className="md-label">{w === 's' ? 'UTC-Fenster · Start' : 'Ende exkl.'}</span>
             <input type="date" value={p.date} aria-label={`${w}-datum`} onChange={(ev) => {
               const next = { ...p, date: ev.target.value };
               if (w === 's') { setS(next); emit(next, e); } else { setE(next); emit(s, next); }
             }} />
-            {(['h', 'm', 's'] as const).map((u) => (
-              <span key={u} style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
-                <button className="md-btn" aria-label={`${w}-${u}-`} onClick={() => step(w, u, -1)}>−</button>
-                <span style={{ minWidth: 20, textAlign: 'center' }}>{String(p[u]).padStart(2, '0')}</span>
-                <button className="md-btn" aria-label={`${w}-${u}+`} onClick={() => step(w, u, 1)}>+</button>
-              </span>
-            ))}
           </div>
         );
       })}
