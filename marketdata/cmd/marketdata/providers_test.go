@@ -28,8 +28,11 @@ func TestRegisterProvidersInventoryAndWorkerBinding(t *testing.T) {
 		if row.ProviderID == "fred" && row.AccessStatus != "access_required" {
 			t.Fatalf("FRED without key: %+v", row)
 		}
+		if row.ProviderID == "hydromancer" && (row.Status != "blocked" || row.AccessStatus != "blocked") {
+			t.Fatalf("Hydromancer must be visible as blocked: %+v", row)
+		}
 	}
-	for _, id := range []string{"bybit", "binance", "binance.us", "fred"} {
+	for _, id := range []string{"bybit", "binance", "binance.us", "fred", "hydromancer"} {
 		if !got[id] {
 			t.Fatalf("inventory missing provider %q: %v", id, got)
 		}

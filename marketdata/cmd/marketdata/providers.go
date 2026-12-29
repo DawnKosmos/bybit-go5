@@ -13,6 +13,7 @@ import (
 	"github.com/DawnKosmos/bybit-go5/marketdata/providers/binance"
 	"github.com/DawnKosmos/bybit-go5/marketdata/providers/bybit"
 	"github.com/DawnKosmos/bybit-go5/marketdata/providers/fred"
+	"github.com/DawnKosmos/bybit-go5/marketdata/providers/hydromancer"
 )
 
 func registerProviders(enabledRaw string, envPresent func(string) bool) (*app.ProviderRegistry, map[string]app.JobFetcher, map[string]func() ([]app.InstrumentInfo, error), error) {
@@ -35,7 +36,10 @@ func registerProviders(enabledRaw string, envPresent func(string) bool) (*app.Pr
 			}
 		}
 	}
-	adapters := []app.ProviderAdapter{bybitAdapter, binanceAdapter, binanceUSAdapter, fred.NewAdapter()}
+	adapters := []app.ProviderAdapter{
+		bybitAdapter, binanceAdapter, binanceUSAdapter,
+		fred.NewAdapter(), hydromancer.NewAdapter(),
+	}
 	for _, a := range adapters {
 		if len(enabled) > 0 && !enabled[a.ID()] {
 			continue
