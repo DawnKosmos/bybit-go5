@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Bybit-Go5 Dashboard
+GenericName=Market Data Dashboard
+Comment=Startet den lokalen bybit-go5-Marktdaten-Server (127.0.0.1:8787) und oeffnet das Dashboard im Browser
+# WHY absoluter Pfad: Desktop-Launcher haben kein verlaessliches Arbeitsverzeichnis/PATH-Garantie wie ein Terminal.
+Exec=/home/antonm/Projects/bybit-go5/marketdata/start-dashboard.sh
+Icon=utilities-system-monitor
+Terminal=false
+StartupNotify=true
+Categories=Development;
+Keywords=bybit;marketdata;dashboard;trading;
