@@ -1,10 +1,12 @@
-import { useQueries, useQuery } from '@tanstack/react-query';
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
-import { ApiError, call, type DashboardConfig, type Selection } from '../../api';
+import { call, type DashboardConfig, type Selection } from '../../api';
 import type { InstrumentRow } from '../../views/types';
 import { StateBox, UtcRangePicker } from '../Common';
 import { FieldPresence } from './FieldPresence';
+import { InfoActions } from './InfoActions';
 import { StockBar } from './StockBar';
+import { errLabel } from './file';
 import {
   aggregatePresence, fieldLogicalName, formatUtc, resolveSnapshots,
   type CoverageItem, type FieldInfo, type QualityRow, type SnapshotInfo,
@@ -17,11 +19,6 @@ export interface InfoCardProps {
   instrument: InstrumentRow;
   capabilityId: string;
   onClose: () => void;
-}
-
-function errLabel(e: unknown): string {
-  if (e instanceof ApiError) return `${e.code}: ${e.message}`;
-  return e instanceof Error ? e.message : String(e);
 }
 
 // Instrument-Infokarte (download-infokarte-plan §4/§4.1/§7): the single
@@ -94,6 +91,21 @@ export function InfoCard({ cfg, sel, patch, instrument, capabilityId, onClose }:
   // isPending=true forever and would freeze the loading label.
   const qPending = fieldNames.length > 0 && quality.some((q) => q.isPending);
   const qError = quality.find((q) => q.error)?.error;
+
+  const qc = useQueryClient();
+  const refreshQueries = () => {
+    void qc.invalidateQueries({ queryKey: ['infocard', cfg.actorId] });
+  };
+  // WHY explicit capability gate: instruments_list is spot-only (bybit);
+  // any other capability has no series mapping, so both actions stay
+  // locked with the visible reason (plan §4.1, §10).
+  const mappingReason = sel.providerId !== 'bybit'
+    ? `Provider ${sel.providerId}: diese Liste führt nur Bybit-Spot-Instrumente.`
+    : capabilityId !== 'bybit.spot.bars.pt1m'
+      ? `Capability ${capabilityId || '—'}: Instrumente sind Spot-Bars PT1M (bybit.spot.bars.pt1m), keine Zuordnung.`
+      : !instrument.instrumentId.startsWith('instr_spot_')
+        ? `Instrument ${instrument.instrumentId}: keine Spot-Zuordnung in dieser Capability.`
+        : undefined;
 
   const coverageItem = cov.data?.items[0];
   const standText = snapshots.isPending ? 'Laden …' : resolved.primary
@@ -170,6 +182,19 @@ export function InfoCard({ cfg, sel, patch, instrument, capabilityId, onClose }:
         presence={presence}
         loading={fields.isPending || snapshots.isPending || qPending}
         error={fields.error ? errLabel(fields.error) : qError ? errLabel(qError) : undefined}
+      />
+
+      <InfoActions
+        cfg={cfg}
+        seriesId={seriesId}
+        capabilityId={capabilityId}
+        mappingReason={mappingReason}
+        range={range}
+        snapChoice={snapChoice}
+        resolved={resolved}
+        coverage={coverageItem}
+        catalog={catalog}
+        refreshQueries={refreshQueries}
       />
     </section>
   );
