@@ -45,16 +45,21 @@ export function DataTable<T>({ rows, columns, height = 360 }: { rows: T[]; colum
     estimateSize: () => 32,
     overscan: 8,
   });
+  // WHY header outside the relative row container: previously the sticky
+  // header sat inside it and the first virtual row (top: 0) rendered
+  // underneath it — invisible in single-row tables like the job bar
+  // (Sebastian screenshot, 2026-12-29). As a sibling it sticks on scroll
+  // while rows flow below it and slide under it naturally.
   return (
     <div ref={parent} style={{ height, overflow: 'auto' }} className="tabular">
-      <div style={{ position: 'relative', height: virtual.getTotalSize() }}>
-        <div className="md-table" style={{ position: 'sticky', top: 0, zIndex: 1, background: 'var(--surface)' }}>
-          <div style={{ display: 'flex' }}>
-            {columns.map((c) => (
-              <div key={c.key} className="md-label" style={{ width: c.width ?? 160, flexShrink: 0, padding: '6px 8px' }}>{c.header}</div>
-            ))}
-          </div>
+      <div className="md-table" style={{ position: 'sticky', top: 0, zIndex: 1, background: 'var(--surface)' }}>
+        <div style={{ display: 'flex' }}>
+          {columns.map((c) => (
+            <div key={c.key} className="md-label" style={{ width: c.width ?? 160, flexShrink: 0, padding: '6px 8px' }}>{c.header}</div>
+          ))}
         </div>
+      </div>
+      <div style={{ position: 'relative', height: virtual.getTotalSize() }}>
         {virtual.getVirtualItems().map((vi) => {
           const row = rows[vi.index];
           if (!row) return null;
