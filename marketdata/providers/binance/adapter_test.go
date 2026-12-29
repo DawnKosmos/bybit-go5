@@ -137,8 +137,8 @@ func TestB2InstrumentsAndInventory(t *testing.T) {
 	if items[0].ListingEpoch != "" {
 		t.Fatal("listing epoch must stay unknown-not-guessed")
 	}
-	if len(a.FieldCatalog()) != 7 {
-		t.Fatalf("field catalog=%d", len(a.FieldCatalog()))
+	if len(a.StaticFieldCatalog()) != 7 {
+		t.Fatalf("field catalog=%d", len(a.StaticFieldCatalog()))
 	}
 	rows := Inventory("b2-2026-12-25")
 	counts := InventoryCounts(rows)

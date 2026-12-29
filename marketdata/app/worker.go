@@ -138,6 +138,31 @@ func providerOf(job Job) string {
 	return job.ProviderID
 }
 
+// fetcherFor löst den Job-Fetcher je Provider-Bindung. WHY fail-closed:
+// mit gesetztem FetcherFor (Registry-Modus) ist ein fehlender Fetcher
+// ein sichtbarer Fehler statt eines stillen Bybit-Fallbacks, der Daten
+// des falschen Providers laden würde (Plan §4.5).
+func (w *Worker) fetcherFor(job Job) (JobFetcher, error) {
+	if w.FetcherFor != nil {
+		if f := w.FetcherFor(providerOf(job)); f != nil {
+			return f, nil
+		}
+		if w.Fetcher == nil {
+			return nil, fmt.Errorf("no fetcher registered for provider %q", providerOf(job))
+		}
+		// Legacy-Einzelfetcher bleibt für den Default-Provider gültig;
+		// fremde Provider ohne Registry-Fetcher schlagen sichtbar fehl.
+		if providerOf(job) != "bybit" {
+			return nil, fmt.Errorf("no fetcher registered for provider %q", providerOf(job))
+		}
+		return w.Fetcher, nil
+	}
+	if w.Fetcher == nil {
+		return nil, fmt.Errorf("no fetcher configured")
+	}
+	return w.Fetcher, nil
+}
+
 // chunkRanges splits fetch ranges into provider pages of PageMinutes.
 func chunkRanges(ranges []domain.Range) []domain.Range {
 	var out []domain.Range
@@ -169,7 +194,11 @@ func (w *Worker) fetchUnit(ctx context.Context, job Job, plan Plan, sp SeriesPla
 			}
 			return false, err.Error()
 		}
-		page, err := w.Fetcher.FetchPage(ctx, sp.SeriesID, sp.Symbol, chunk.Start, chunk.End)
+		fetcher, ferr := w.fetcherFor(job)
+		if ferr != nil {
+			return false, ferr.Error()
+		}
+		page, err := fetcher.FetchPage(ctx, sp.SeriesID, sp.Symbol, chunk.Start, chunk.End)
 		if err == nil {
 			snap := fmt.Sprintf("snap_%s_%d", job.ID, chunk.Start.UnixMilli())
 			if _, perr := w.Publisher.PublishBarsPage(job.ID, sp.SeriesID, snap, domain.FormatUTC(chunk.End), page.Bars, page.Raw); perr != nil {
@@ -224,10 +253,17 @@ func (w *Worker) runDiscovery(ctx context.Context, job Job) error {
 	if err != nil {
 		return err
 	}
-	if w.Discover == nil {
+	discover := w.Discover
+	if w.DiscoverFor != nil {
+		discover, err = w.DiscoverFor(providerOf(job))
+		if err != nil {
+			return w.finish(job, JobFailed, err.Error())
+		}
+	}
+	if discover == nil {
 		return w.finish(job, JobFailed, "no discovery source configured")
 	}
-	if _, err := w.Discover(); err != nil {
+	if _, err := discover(); err != nil {
 		return w.finish(job, JobFailed, err.Error())
 	}
 	return w.finish(job, JobSucceeded, "")
@@ -254,7 +290,11 @@ func (w *Worker) runProbe(ctx context.Context, job Job) error {
 	if err := w.Store.BookBudget(job.ID, EstimatedBytesPerRow); err != nil {
 		return w.finish(job, JobFailed, err.Error())
 	}
-	if _, err := w.Fetcher.FetchPage(ctx, seriesID, symbol, start, start.Add(time.Minute)); err != nil {
+	fetcher, ferr := w.fetcherFor(job)
+	if ferr != nil {
+		return w.finish(job, JobFailed, ferr.Error())
+	}
+	if _, err := fetcher.FetchPage(ctx, seriesID, symbol, start, start.Add(time.Minute)); err != nil {
 		return w.finish(job, JobFailed, err.Error())
 	}
 	return w.finish(job, JobSucceeded, "")

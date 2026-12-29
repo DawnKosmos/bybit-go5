@@ -244,7 +244,11 @@ func (a *Adapter) SpotInstruments() ([]app.InstrumentInfo, error) {
 
 // FieldCatalog is the static A3 field set for spot bars (02 F8):
 // ID = namespace/family/path-encoder v1 over RFC6901-style segments.
-func (a *Adapter) FieldCatalog() []app.FieldInfo {
+// StaticFieldCatalog ist der bisherige FieldCatalog() ohne Parameter.
+// WHY Umbenennung: die Registry-Schnittstelle verlangt
+// FieldCatalog(capabilityID string) — Go kennt keine Überladung;
+// der statische Katalog bleibt unter diesem Namen erhalten.
+func (a *Adapter) StaticFieldCatalog() []app.FieldInfo {
 	names := []string{"openTime", "open", "high", "low", "close", "volume", "turnover"}
 	units := []string{"ms", "quote", "quote", "quote", "quote", "base", "quote"}
 	out := make([]app.FieldInfo, 0, len(names))
@@ -260,4 +264,5 @@ func (a *Adapter) FieldCatalog() []app.FieldInfo {
 	return out
 }
 
-var _ app.ProviderPort = (*Adapter)(nil)
+// WHY keine ProviderPort-Assertion mehr: die Registry-Schnittstelle
+// (registry.go) ersetzt den Legacy-Port für diesen Adapter.

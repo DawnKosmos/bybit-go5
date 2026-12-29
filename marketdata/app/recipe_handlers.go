@@ -230,9 +230,15 @@ func (s *Service) handleRecipeRun(actor Actor, params map[string]any) (any, *dom
 		return nil, aerr
 	}
 	idem := paramString(params, "idempotencyKey")
+	// WHY abgeleitete Provider-ID (Plan §4.5): Rezept-Parameter-Serien
+	// zuerst, sonst Snapshot-Serien — nie ein hartes Literal.
+	recipeProvider := s.providerFromSnapshots(rec.SnapshotIDs)
+	if sids := paramStringList(rec.Parameters, "seriesIds"); len(sids) > 0 {
+		recipeProvider = s.derivedJobProvider(sids)
+	}
 	job := Job{
 		ID: domain.NewID("job"), ActorID: actor.ID, Kind: "recipe", State: JobQueued, Version: 1,
-		ProviderID: "bybit",
+		ProviderID: recipeProvider,
 		Payload:    map[string]any{"recipeId": rec.ID, "version": float64(rec.Version)},
 	}
 	created, existing, err := s.Jobs.CreateJobIdempotent(job, "recipe_run", idem,

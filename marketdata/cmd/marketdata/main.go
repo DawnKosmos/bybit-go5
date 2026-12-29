@@ -22,6 +22,7 @@ import (
 
 	"github.com/DawnKosmos/bybit-go5/marketdata/app"
 	"github.com/DawnKosmos/bybit-go5/marketdata/dashboard"
+	"github.com/DawnKosmos/bybit-go5/marketdata/providers/binance"
 	"github.com/DawnKosmos/bybit-go5/marketdata/providers/bybit"
 	"github.com/DawnKosmos/bybit-go5/marketdata/storage"
 	"github.com/DawnKosmos/bybit-go5/marketdata/transport"
@@ -121,8 +122,31 @@ func run() error {
 
 	clock := systemClock{}
 	svc := app.NewService(clock)
-	adapter := &bybit.Adapter{BaseURL: "https://api.bybit.com"}
-	svc.Provider = adapter
+	bybitAdapter := &bybit.Adapter{BaseURL: "https://api.bybit.com"}
+	binanceAdapter := &binance.Adapter{BaseURL: "https://api.binance.com"}
+	// WHY Registry-Modus (Provider-Plan P1): alle Adapter werden angemeldet;
+	// Default = alle registriert (public sofort, key-/kostenpflichtige
+	// sichtbar access_required). MARKETDATA_PROVIDERS schränkt optional
+	// ein; kein stilles Abschalten eines registrierten Providers.
+	registry := app.NewProviderRegistry()
+	registry.EnvPresent = func(name string) bool { return os.Getenv(name) != "" }
+	enabled := map[string]bool{}
+	if raw := strings.TrimSpace(os.Getenv("MARKETDATA_PROVIDERS")); raw != "" {
+		for _, id := range strings.Split(raw, ",") {
+			if id = strings.TrimSpace(id); id != "" {
+				enabled[id] = true
+			}
+		}
+	}
+	for _, a := range []app.ProviderAdapter{bybitAdapter, binanceAdapter} {
+		if len(enabled) > 0 && !enabled[a.ID()] {
+			continue
+		}
+		if err := registry.Register(a); err != nil {
+			return fmt.Errorf("register provider %s: %w", a.ID(), err)
+		}
+	}
+	svc.Providers = registry
 	svc.Jobs = st
 	svc.Coverage = st
 	svc.Catalog = st
@@ -136,9 +160,34 @@ func run() error {
 	svc.Maintenance = st
 	svc.ParquetWriter = storage.WriteBarsParquet
 	svc.MLWriter = storage.WriteMLParquet
+	// WHY FetcherFor/DiscoverFor (Plan §4.5): der Worker löst Fetcher und
+	// Discovery aus der Job-Provider-Bindung (Plan), nicht aus einem
+	// fest verdrahteten Bybit-Adapter.
+	fetchers := map[string]app.JobFetcher{}
+	discoveries := map[string]func() ([]app.InstrumentInfo, error){}
+	for _, a := range []app.ProviderAdapter{bybitAdapter, binanceAdapter} {
+		if _, ok := registry.Adapter(a.ID()); !ok {
+			continue
+		}
+		switch v := a.(type) {
+		case *bybit.Adapter:
+			fetchers[a.ID()] = v
+			discoveries[a.ID()] = v.SpotInstruments
+		case *binance.Adapter:
+			fetchers[a.ID()] = v
+			discoveries[a.ID()] = v.SpotInstruments
+		}
+	}
 	svc.Worker = &app.Worker{
-		Store: st, Fetcher: adapter, Publisher: st, Clock: clock,
-		Sleep: time.Sleep, Discover: adapter.SpotInstruments,
+		Store: st, Fetcher: bybitAdapter, Publisher: st, Clock: clock,
+		Sleep: time.Sleep, Discover: bybitAdapter.SpotInstruments,
+		FetcherFor: func(providerID string) app.JobFetcher { return fetchers[providerID] },
+		DiscoverFor: func(providerID string) (func() ([]app.InstrumentInfo, error), error) {
+			if fn, ok := discoveries[providerID]; ok {
+				return fn, nil
+			}
+			return nil, fmt.Errorf("no discovery source registered for provider %q", providerID)
+		},
 	}
 
 	// Local single-user actor: every right except delete (delete_confirm

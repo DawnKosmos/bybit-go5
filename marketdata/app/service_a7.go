@@ -120,7 +120,20 @@ func (s *Service) dispatchA7(env Envelope, reqID string, op Operation, actor Act
 		env.Result = res
 		return true, env, nil
 	case "capabilities_list":
-		env.Result = s.capabilities(actor)
+		// WHY Inventar-Modus bei gesetzter Registry (09-Vertrag, Plan
+		// §7.2): Dashboard und Clients lesen Capability-Zeilen
+		// (providerId/capabilityId/status/accessStatus); die
+		// Operationsliste bleibt interne Dispatch-/Rechtewahrheit und
+		// wird nur ohne Registry (Bestand/Tests) geliefert.
+		if s.Providers != nil {
+			env.Result = InventoryResult{Items: s.Providers.Inventory(
+				paramString(params, "providerId"),
+				paramString(params, "capabilityId"),
+				paramString(params, "family"),
+			)}
+		} else {
+			env.Result = s.capabilities(actor)
+		}
 		return true, env, nil
 	case "instruments_list", "fields_list":
 		res, aerr := s.handleProvider(op, params)

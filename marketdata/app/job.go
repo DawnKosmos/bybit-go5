@@ -133,6 +133,15 @@ type Worker struct {
 	Synchronous bool
 	ActorRights func(actorID string) map[string]bool
 	Discover    func() ([]InstrumentInfo, error)
+	// DiscoverFor löst Discovery nach Job-Provider (Plan §4.5).
+	// Nil ⇒ Discover (Legacy); unbekannter Provider ⇒ sichtbarer Fehler.
+	DiscoverFor func(providerID string) (func() ([]InstrumentInfo, error), error)
+	// FetcherFor löst den Fetcher je Job-Provider aus der Registry
+	// (Provider-Plan P1). WHY statt Einzelfeld: ein Job trägt seine
+	// Provider-Bindung aus dem Plan; der Worker darf nie still mit dem
+	// Default-Fetcher eines anderen Providers laden. Nil ⇒ Fetcher
+	// (Legacy-Bestand/Tests) wird für jeden Provider verwendet.
+	FetcherFor func(providerID string) JobFetcher
 
 	mu       sync.Mutex
 	running  map[string]context.CancelFunc

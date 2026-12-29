@@ -29,15 +29,20 @@ type Budget struct {
 }
 
 type SeriesPlan struct {
-	SeriesID   string         `json:"seriesId"`
-	Symbol     string         `json:"symbol,omitempty"`
-	Reusable   []domain.Range `json:"reusable,omitempty"`
-	Missing    []domain.Range `json:"missing,omitempty"`
-	Unclear    []domain.Range `json:"unclear,omitempty"`
-	Fetch      []domain.Range `json:"fetch,omitempty"`
-	Observed   int            `json:"observed"`
-	Expected   int            `json:"expected"`
-	Duplicates int            `json:"duplicates"`
+	SeriesID string `json:"seriesId"`
+	Symbol   string `json:"symbol,omitempty"`
+	// WHY Bindung im Plan (Plan §4.5): Provider/Capability stammen aus
+	// der registrierten Instrumentenbindung und gehören in Plan und
+	// Hash — fetch_start routet daraus, nie aus ID-Präfixen oder Literalen.
+	ProviderID   string         `json:"providerId,omitempty"`
+	CapabilityID string         `json:"capabilityId,omitempty"`
+	Reusable     []domain.Range `json:"reusable,omitempty"`
+	Missing      []domain.Range `json:"missing,omitempty"`
+	Unclear      []domain.Range `json:"unclear,omitempty"`
+	Fetch        []domain.Range `json:"fetch,omitempty"`
+	Observed     int            `json:"observed"`
+	Expected     int            `json:"expected"`
+	Duplicates   int            `json:"duplicates"`
 }
 
 type Plan struct {
@@ -61,7 +66,12 @@ type Plan struct {
 }
 
 type PlanInput struct {
-	SeriesIDs        []string
+	SeriesIDs []string
+	// ProviderID/CapabilityID: explizite Bindung aus der Anfrage
+	// (fetch_plan-Params). WHY: registrierte Bindung gewinnt; explizit
+	// gilt nur für Serien ohne registrierte Bindung (s. MakePlan).
+	ProviderID       string
+	CapabilityID     string
 	Range            domain.Range
 	DiscoveryVersion string
 	SnapshotID       string
@@ -76,6 +86,14 @@ type CoveragePort interface {
 	FinalBarTimes(seriesID string, r domain.Range) ([]time.Time, error)
 	ListingStart(seriesID string) (time.Time, bool)
 	InstrumentSymbol(seriesID string) (string, bool)
+}
+
+// InstrumentBindingPort (optional): persistierte Provider-Bindung je
+// Serie (storage.InstrumentBinding). WHY optional statt Pflicht im
+// CoveragePort: Test-Doubles ohne Bindungs-Spalte bleiben gültig; der
+// Planner fällt dann auf explizite Plan-Parameter/Legacy zurück.
+type InstrumentBindingPort interface {
+	InstrumentBinding(seriesID string) (providerID, capabilityID string, ok bool)
 }
 
 // ListingState (Fixplan §3): getrennte Listing-Evidenz. WHY ein Typ in
@@ -159,6 +177,32 @@ func (p *Planner) MakePlan(actor Actor, in PlanInput) (Plan, *domain.AppError) {
 		if sym, ok := p.Coverage.InstrumentSymbol(sid); ok {
 			sp.Symbol = sym
 		}
+		// WHY Bindungs-Reihenfolge (Plan §4.5): registrierte Bindung gewinnt,
+		// dann explizite Plan-Parameter, dann Legacy-Bybit NUR für
+		// Altbestand ohne Bindung. Eine binance-Serie ohne Bindung ist ein
+		// Fehler — nie still mit Bybit laden.
+		if bp, ok := p.Coverage.(InstrumentBindingPort); ok {
+			if prov, capID, bound := bp.InstrumentBinding(sid); bound {
+				sp.ProviderID, sp.CapabilityID = prov, capID
+			}
+		}
+		if sp.ProviderID == "" && in.ProviderID != "" {
+			sp.ProviderID, sp.CapabilityID = in.ProviderID, in.CapabilityID
+		}
+		if sp.ProviderID == "" {
+			if strings.HasPrefix(sid, "instr_binance_") {
+				return Plan{}, domain.InvalidInput("seriesIds", "series "+sid+" has no provider binding (register via instruments_list first)")
+			}
+			sp.ProviderID = "bybit"
+		}
+		if sp.CapabilityID == "" {
+			switch sp.ProviderID {
+			case "bybit":
+				sp.CapabilityID = "bybit.spot.bars.pt1m"
+			case "binance":
+				sp.CapabilityID = "binance.spot.bars.pt1m"
+			}
+		}
 		listing, known := p.Coverage.ListingStart(sid)
 		times, err := p.Coverage.FinalBarTimes(sid, in.Range)
 		if err != nil {
@@ -192,6 +236,18 @@ func (p *Planner) MakePlan(actor Actor, in PlanInput) (Plan, *domain.AppError) {
 		plan.EstRows += minutes
 		plan.Series = append(plan.Series, sp)
 	}
+	// WHY gemischt hart abweisen (Plan §4.5): ein Fetch-Plan darf nur
+	// Serien derselben Capability umfassen. Gemischte Provider oder
+	// Capabilities werden vor Persistenz als INVALID_INPUT abgewiesen.
+	{
+		seen := map[string]bool{}
+		for _, sp := range plan.Series {
+			seen[sp.ProviderID+"|"+sp.CapabilityID] = true
+		}
+		if len(seen) > 1 {
+			return Plan{}, domain.InvalidInput("seriesIds", "mixed providers/capabilities in one fetch plan (each series must share provider and capability)")
+		}
+	}
 	plan.EstBytes = plan.EstRows * EstimatedBytesPerRow
 	if plan.EstRequests > in.Budget.MaxRequests || plan.EstBytes > in.Budget.MaxBytes {
 		plan.Feasible = false
@@ -210,7 +266,10 @@ func planHash(p Plan) string {
 		domain.FormatUTC(p.Range.Start), p.Budget.MaxRequests, p.Budget.MaxBytes, p.Budget.MaxDurationMs,
 		domain.FormatUTC(p.Range.End), p.Reason)
 	for _, sp := range p.Series {
-		fmt.Fprintf(h, "%s:%v|%v|%v\n", sp.SeriesID, sp.Fetch, sp.Missing, sp.Unclear)
+		// WHY Bindung im Hash (Plan §4.5): Provider/Capability gehören zur
+		// gebundenen Planidentität — ein Start mit anderer Bindung ist ein
+		// anderer Plan und muss am Hash scheitern.
+		fmt.Fprintf(h, "%s:%s|%s:%v|%v|%v\n", sp.SeriesID, sp.ProviderID, sp.CapabilityID, sp.Fetch, sp.Missing, sp.Unclear)
 	}
 	return hex.EncodeToString(h.Sum(nil))
 }

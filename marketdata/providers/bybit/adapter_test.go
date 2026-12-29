@@ -160,8 +160,8 @@ func TestSpotInstrumentsAndInventory(t *testing.T) {
 	if len(items) != 2 || items[0].Symbol != "BTCUSDT" || items[0].ListingEpoch != "" {
 		t.Fatalf("items=%+v (listing epoch must stay unknown-not-guessed)", items)
 	}
-	if len(a.FieldCatalog()) != 7 {
-		t.Fatalf("field catalog=%d", len(a.FieldCatalog()))
+	if len(a.StaticFieldCatalog()) != 7 {
+		t.Fatalf("field catalog=%d", len(a.StaticFieldCatalog()))
 	}
 
 	docsRoot := "../../../libs/bybit-docs/docs/v5"

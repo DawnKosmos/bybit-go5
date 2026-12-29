@@ -26,18 +26,33 @@ func (s *Store) RegisterDiscoveredInstruments(items []app.InstrumentInfo) error 
 		return err
 	}
 	defer tx.Rollback()
-	stmt, err := tx.Prepare(`INSERT INTO instruments(series_id,symbol,listing_start_ms) VALUES(?,?,0)
+	// WHY Bindung mitschreiben (Plan §4.5): provider_id/capability_id
+	// kommen aus der gestempelten Instrumentenzeile; Altbestandszeilen
+	// ohne Bindung bleiben '' und fallen im Planner auf Legacy zurück.
+	stmt, err := tx.Prepare(`INSERT INTO instruments(series_id,symbol,listing_start_ms,provider_id,capability_id) VALUES(?,?,0,?,?)
   ON CONFLICT(series_id) DO NOTHING`)
 	if err != nil {
 		return err
 	}
 	defer stmt.Close()
 	for _, item := range items {
-		if _, err := stmt.Exec(item.InstrumentID, item.Symbol); err != nil {
+		if _, err := stmt.Exec(item.InstrumentID, item.Symbol, item.ProviderID, item.CapabilityID); err != nil {
 			return err
 		}
 	}
 	return tx.Commit()
+}
+
+// InstrumentBinding liefert die persistierte Provider-Bindung einer
+// Serie. ok=false bei fehlender Zeile oder leerer Bindung (Altbestand
+// vor der Spalten-Migration) — der Planner entscheidet den Fallback.
+func (s *Store) InstrumentBinding(seriesID string) (providerID, capabilityID string, ok bool) {
+	err := s.DB.QueryRow(`SELECT provider_id, capability_id FROM instruments WHERE series_id=?`, seriesID).
+		Scan(&providerID, &capabilityID)
+	if err != nil || providerID == "" {
+		return "", "", false
+	}
+	return providerID, capabilityID, true
 }
 
 func (s *Store) InstrumentSymbol(seriesID string) (string, bool) {

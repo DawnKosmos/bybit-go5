@@ -108,7 +108,8 @@ CREATE TABLE IF NOT EXISTS reservations(
 	series_id TEXT NOT NULL, utc_day TEXT NOT NULL, job_id TEXT NOT NULL,
 	PRIMARY KEY(series_id, utc_day));
 CREATE TABLE IF NOT EXISTS instruments(
-	series_id TEXT PRIMARY KEY, symbol TEXT NOT NULL, listing_start_ms INTEGER NOT NULL);
+	series_id TEXT PRIMARY KEY, symbol TEXT NOT NULL, listing_start_ms INTEGER NOT NULL,
+	provider_id TEXT NOT NULL DEFAULT '', capability_id TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS bar_objects(
 	hash TEXT PRIMARY KEY, series_id TEXT NOT NULL, start_ms INTEGER NOT NULL, end_ms INTEGER NOT NULL);
 `
@@ -117,11 +118,51 @@ func (s *Store) migrate() error {
 	if _, err := s.DB.Exec(schemaV1); err != nil {
 		return fmt.Errorf("migrate v1: %w", err)
 	}
+	// WHY additive Spalten-Migration (Provider-Plan §4.5): Bestands-DBs
+	// erhalten provider_id/capability_id mit Default ''. Leere Bindung
+	// bedeutet "Altbestand ohne registrierte Bindung" — der Planner
+	// fällt dafür auf die dokumentierte Legacy-Bybit-Bindung zurück,
+	// neue Discovery-Daten tragen ihre Bindung ab dem ersten Registrieren.
+	if err := s.addColumnIfMissing("instruments", "provider_id", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		return fmt.Errorf("migrate instruments.provider_id: %w", err)
+	}
+	if err := s.addColumnIfMissing("instruments", "capability_id", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		return fmt.Errorf("migrate instruments.capability_id: %w", err)
+	}
 	var v string
 	err := s.DB.QueryRow(`SELECT value FROM meta WHERE key='schema_version'`).Scan(&v)
 	if err == sql.ErrNoRows {
 		_, err = s.DB.Exec(`INSERT INTO meta(key,value) VALUES('schema_version','1')`)
 	}
+	return err
+}
+
+// addColumnIfMissing ergänzt eine Spalte idempotent (PRAGMA table_info
+// statt Fehler-Vermutung). WHY: Schema-Fortschreibung ohne Versions-
+// Tabelle-Umbau; Wiederholbarkeit ist die Sicherheitseigenschaft.
+func (s *Store) addColumnIfMissing(table, column, decl string) error {
+	rows, err := s.DB.Query(fmt.Sprintf(`PRAGMA table_info(%s)`, table))
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var cid int
+		var name, typ string
+		var notNull int
+		var dflt sql.NullString
+		var pk int
+		if err := rows.Scan(&cid, &name, &typ, &notNull, &dflt, &pk); err != nil {
+			return err
+		}
+		if name == column {
+			return nil
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	_, err = s.DB.Exec(fmt.Sprintf(`ALTER TABLE %s ADD COLUMN %s %s`, table, column, decl))
 	return err
 }
 

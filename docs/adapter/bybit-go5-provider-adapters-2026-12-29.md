@@ -1,6 +1,6 @@
 # Plan: Provider-Adapter für bybit-go5/marketdata vom Top-Branch `dev/data-monster`
 
-Datum: 2026-12-29 · Status: **Plan, noch kein GO zur Umsetzung**
+Datum: 2026-12-29 · Status: **Umsetzung GO 2026-12-30 — P0/P1 lokal abgeschlossen** (Sync-Fortschritt; siehe Abschnitt 12)
 Auftraggeber: Sebastian · Planer: planning-assistant
 Repo: `/home/antonm/Projects/bybit-go5` · Modul: `marketdata/`
 Basis-Branch: `dev/data-monster` (bei Umsetzungsbeginn festzuschreibender HEAD; `a9672b9` ist der ursprüngliche Prüfstand) · Ziel-Branch (Vorschlag): `dev/provider-adapters`
@@ -228,3 +228,12 @@ Adapter-Regeln (einheitlich):
 ## 11. Nächster Schritt
 
 Sebastian prüft diesen Plan (insbesondere §7 Entscheidungen, §3 Scope) und erteilt GO zur Umsetzung. Danach wird `dev/provider-adapters` von `dev/data-monster` abgezweigt und P0–P7 in einem Lauf mit den Gates aus §5/§6 umgesetzt.
+
+---
+
+## 12. Fortschritt 2026-12-30 (P0/P1 lokal)
+
+- **P0 Basis:** `dev/provider-adapters` von `dev/data-monster` @ `ebca5eb` (Fixplan §§1–4 abgeschlossen, Bybit-403-Meldung behoben). Baseline `go test ./...`, Dashboard-Build und 28 Frontend-Tests grün.
+- **P0 Quellen-Check (blockiert, nicht erfunden):** Die Primärquellenprüfung für FRED, Hydromancer und Dukascopy über `researcher` scheiterte an dessen Free-Nutzungslimit; direkter Webzugang des Maintainers ist je Overlay nicht gestattet. Deshalb werden in P4–P6 **nur belegbare** Verträge implementiert; nicht verifizierbare Endpunkte/Pfade werden als sichtbarer `blocked`-Eintrag ohne aktiven Client ausgewiesen (§4.5) — kein erfundenes API-Schema.
+- **P1 umgesetzt (lokal, grün):** `app.ProviderRegistry` + `CapabilityDescriptor`/`InventoryRow`, `capabilities_list` im Registry-Modus (HTTP/MCP-Paritätstest), Access-Gate (`access_required` mit Env-Namen, kein Netz), Provider-/Capability-Bindung an `InstrumentInfo` + additive DB-Migration (`instruments.provider_id/capability_id`), Planner-/Fetch-/Worker-Routing aus Plan-Bindung statt `"bybit"`-Literal, `FetcherFor`/`DiscoverFor` je Provider, Bybit- und Binance-Adapter über `app.ProviderAdapter` registriert, `MARKETDATA_PROVIDERS`-Filter, Secret-Redaction-Test. `go test ./...` grün; alle berührten Dateien ≤300 Zeilen.
+- **Nächster Schritt:** P2 Dashboard dynamisch aus `capabilities_list`, dann P3 Binance-E2E offline, P4–P6 mit markierten Vertragsblockern.

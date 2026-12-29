@@ -206,7 +206,7 @@ func (s *Service) handleCurateStart(actor Actor, params map[string]any) (any, *d
 	}
 	job := Job{
 		ID: domain.NewID("job"), ActorID: actor.ID, Kind: "curate", State: JobQueued, Version: 1,
-		PlanID: plan.ID, ProviderID: "bybit",
+		PlanID: plan.ID, ProviderID: s.derivedJobProvider(plan.SeriesIDs),
 		Payload: map[string]any{"planId": plan.ID},
 	}
 	created, existing, err := s.Jobs.CreateJobIdempotent(job, "curate_start", idem, PayloadHash("curate_start", planID, planHash))

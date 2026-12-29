@@ -13,12 +13,16 @@ import (
 // before any handler runs; unimplemented operations answer UNAVAILABLE
 // without side effects (03/09). A2-A6 add handlers behind this same gate.
 type Service struct {
-	Registry      *Registry
-	Clock         Clock
-	Generation    int64
-	NewRequestID  func() string
-	Catalog       CatalogPort  // optional A2 read port; nil fails catalog ops closed
-	Provider      ProviderPort // optional A3 provider port; nil fails provider ops closed
+	Registry     *Registry
+	Clock        Clock
+	Generation   int64
+	NewRequestID func() string
+	Catalog      CatalogPort  // optional A2 read port; nil fails catalog ops closed
+	Provider     ProviderPort // optional A3 provider port; nil fails provider ops closed
+	// Providers ist die Provider-Registry (P1); gesetzt ⇒ Routing und
+	// capabilities_list laufen über Deskriptoren/Inventar. Nil ⇒
+	// Legacy-Verhalten (ProviderPort + Operationsliste) für Bestand/Tests.
+	Providers     *ProviderRegistry
 	Jobs          JobStore     // optional A4 persistence; nil fails job ops closed
 	Coverage      CoveragePort // planner evidence source (A4)
 	Worker        *Worker      // optional A4 execution engine

@@ -178,9 +178,11 @@ func (a *Adapter) SpotInstruments() ([]app.InstrumentInfo, error) {
 	return out, nil
 }
 
-// FieldCatalog is the static field set for Binance spot bars (02 F8):
-// ID = namespace/family/path-encoder v1; the raw shape is a bare array.
-func (a *Adapter) FieldCatalog() []app.FieldInfo {
+// StaticFieldCatalog is the static field set for Binance spot bars
+// (02 F8): ID = namespace/family/path-encoder v1; the raw shape is a
+// bare array. WHY Umbenennung: die Registry-Schnittstelle verlangt
+// FieldCatalog(capabilityID string); Go kennt keine Überladung.
+func (a *Adapter) StaticFieldCatalog() []app.FieldInfo {
 	names := []string{"openTime", "open", "high", "low", "close", "volume", "turnover"}
 	units := []string{"ms", "quote", "quote", "quote", "quote", "base", "quote"}
 	out := make([]app.FieldInfo, 0, len(names))
@@ -196,4 +198,5 @@ func (a *Adapter) FieldCatalog() []app.FieldInfo {
 	return out
 }
 
-var _ app.ProviderPort = (*Adapter)(nil)
+// WHY keine ProviderPort-Assertion mehr: die Registry-Schnittstelle
+// (registry.go) ersetzt den Legacy-Port für diesen Adapter.

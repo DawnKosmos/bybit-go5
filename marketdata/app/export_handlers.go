@@ -208,7 +208,7 @@ func (s *Service) handleExportStart(actor Actor, params map[string]any) (any, *d
 	}
 	job := Job{
 		ID: domain.NewID("job"), ActorID: actor.ID, Kind: "export", State: JobQueued, Version: 1,
-		PlanID: plan.ID, ProviderID: "bybit",
+		PlanID: plan.ID, ProviderID: s.providerFromSnapshots(plan.SnapshotIDs),
 		Payload: map[string]any{"planId": plan.ID, "profile": plan.Profile},
 	}
 	created, existing, err := s.Jobs.CreateJobIdempotent(job, "export_start", idem, PayloadHash("export_start", planID, planHash))

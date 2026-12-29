@@ -78,6 +78,75 @@ func TestCapabilitiesParityHTTPMCP(t *testing.T) {
 	_ = time.Now // keep time import parity documentation-free
 }
 
+// WHY Registry-Parität (Provider-Plan §7.2): capabilities_list liefert
+// im Registry-Modus Inventarzeilen; HTTP und MCP müssen dasselbe
+// fachliche Ergebnis mit Status/Access/disabledReason liefern. Die
+// Legacy-Parität oben bleibt für Dienste ohne Registry gültig.
+type parityAdapter struct {
+	id   string
+	caps []app.CapabilityDescriptor
+}
+
+func (p parityAdapter) ID() string                                       { return p.id }
+func (p parityAdapter) Capabilities() []app.CapabilityDescriptor         { return p.caps }
+func (p parityAdapter) Instruments(string) ([]app.InstrumentInfo, error) { return nil, nil }
+func (p parityAdapter) FieldCatalog(string) []app.FieldInfo              { return nil }
+
+func TestRegistryInventoryParityHTTPMCP(t *testing.T) {
+	svc := testService()
+	reg := app.NewProviderRegistry()
+	reg.EnvPresent = func(string) bool { return false }
+	_ = reg.Register(parityAdapter{id: "binance", caps: []app.CapabilityDescriptor{{
+		CapabilityID: "binance.spot.bars.pt1m", Family: "bars", Market: "spot",
+		Transport: "rest", Access: "public", Status: "offline-bedient", PipelineEnabled: true,
+	}}})
+	_ = reg.Register(parityAdapter{id: "fred", caps: []app.CapabilityDescriptor{{
+		CapabilityID: "fred.series.observations", Family: "macro", Market: "macro",
+		Transport: "rest", Access: "api_key", AuthEnvNames: []string{"FRED_API_KEY"}, Status: "implemented",
+	}}})
+	svc.Providers = reg
+
+	bridge := MCPBridge{Svc: svc}
+	res := bridge.Call(readerActor(), "capabilities_list", map[string]any{})
+	if res.Error != nil {
+		t.Fatalf("MCP capabilities_list: %+v", res.Error)
+	}
+	inv, ok := res.Envelope.Result.(app.InventoryResult)
+	if !ok {
+		t.Fatalf("result type %T, want InventoryResult", res.Envelope.Result)
+	}
+	if len(inv.Items) != 2 || inv.Items[1].AccessStatus != "access_required" {
+		t.Fatalf("inventory=%+v", inv.Items)
+	}
+	handler := NewHandler(svc, func(r *http.Request) app.Actor { return readerActor() })
+	srv := httptest.NewServer(handler)
+	defer srv.Close()
+	resp, err := http.Post(srv.URL+"/api/v1/capabilities_list", "application/json", bytes.NewBufferString(`{}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var raw struct {
+		Result app.InventoryResult `json:"result"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&raw); err != nil {
+		t.Fatal(err)
+	}
+	if len(raw.Result.Items) != len(inv.Items) {
+		t.Fatalf("HTTP items=%d MCP items=%d", len(raw.Result.Items), len(inv.Items))
+	}
+	for i := range inv.Items {
+		// WHY JSON-Vergleich statt ==: CapabilityDescriptor trägt
+		// AuthEnvNames([]string) und ist damit nicht direkt vergleichbar;
+		// der serialisierte Vergleich prüft exakt die HTTP/MCP-Parität.
+		a, _ := json.Marshal(raw.Result.Items[i])
+		b, _ := json.Marshal(inv.Items[i])
+		if string(a) != string(b) {
+			t.Errorf("item %d differs HTTP %s MCP %s", i, a, b)
+		}
+	}
+}
+
 func TestUnknownFieldRejectedBothTransports(t *testing.T) {
 	svc := testService()
 	bridge := MCPBridge{Svc: svc}

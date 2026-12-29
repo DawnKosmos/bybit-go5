@@ -84,6 +84,8 @@ func (s *Service) handleFetchPlan(actor Actor, params map[string]any) (any, *dom
 	planner := Planner{Coverage: s.Coverage, Clock: s.Clock}
 	plan, aerr := planner.MakePlan(actor, PlanInput{
 		SeriesIDs:        paramStringList(params, "seriesIds"),
+		ProviderID:       paramString(params, "providerId"),
+		CapabilityID:     paramString(params, "capabilityId"),
 		Range:            r,
 		DiscoveryVersion: paramString(params, "discoveryVersion"),
 		SnapshotID:       paramString(params, "snapshotId"),
@@ -126,10 +128,17 @@ func (s *Service) handleFetchStart(actor Actor, params map[string]any) (any, *do
 	if !plan.Feasible {
 		return nil, &domain.AppError{Code: domain.ErrLimit, Message: "plan forecast exceeds hard budget (split the range)"}
 	}
+	// WHY Provider aus dem Plan (Plan §4.5): fetch_start routet aus der
+	// verifizierten Planbindung, nie aus einem Literal. Alte gespeicherte
+	// Pläne ohne Bindung fallen auf den dokumentierten Legacy-Default.
+	planProvider := "bybit"
+	if len(plan.Series) > 0 && plan.Series[0].ProviderID != "" {
+		planProvider = plan.Series[0].ProviderID
+	}
 	job := Job{
 		ID: domain.NewID("job"), ActorID: actor.ID, Kind: "fetch", State: JobQueued, Version: 1,
 		PlanID: plan.ID, BudgetRequests: plan.Budget.MaxRequests, BudgetBytes: plan.Budget.MaxBytes,
-		ProviderID: "bybit", Payload: map[string]any{"planId": plan.ID, "mode": plan.Mode},
+		ProviderID: planProvider, Payload: map[string]any{"planId": plan.ID, "mode": plan.Mode},
 	}
 	created, existing, err := s.Jobs.CreateJobIdempotent(job, "fetch_start", idem, PayloadHash("fetch_start", planID, planHash))
 	if err != nil {
@@ -261,9 +270,19 @@ func (s *Service) handleProbeStart(actor Actor, op Operation, params map[string]
 	}
 	idem := paramString(params, "idempotencyKey")
 	budget := paramBudget(params)
+	// WHY Provider aus Params/Bindung (Plan §4.5): discovery trägt den
+	// angeforderten Provider, probe die Bindung seiner Serie — kein Literal.
+	probeProvider := paramString(params, "providerId")
+	if probeProvider == "" {
+		if sid := paramString(params, "seriesId"); sid != "" {
+			probeProvider = s.derivedJobProvider([]string{sid})
+		} else {
+			probeProvider = "bybit"
+		}
+	}
 	job := Job{
 		ID: domain.NewID("job"), ActorID: actor.ID, State: JobQueued, Version: 1,
-		BudgetRequests: budget.MaxRequests, BudgetBytes: budget.MaxBytes, ProviderID: "bybit",
+		BudgetRequests: budget.MaxRequests, BudgetBytes: budget.MaxBytes, ProviderID: probeProvider,
 	}
 	var payloadHash string
 	switch op.ID {
