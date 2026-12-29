@@ -3,7 +3,7 @@
 Datum: 2026-12-29 · Status: **Plan, noch kein GO zur Umsetzung**
 Auftraggeber: Sebastian · Planer: planning-assistant
 Repo: `/home/antonm/Projects/bybit-go5` · Modul: `marketdata/`
-Basis-Branch: `dev/data-monster` @ `a9672b9` (Top-Branch, clean) · Ziel-Branch (Vorschlag): `dev/provider-adapters`
+Basis-Branch: `dev/data-monster` (bei Umsetzungsbeginn festzuschreibender HEAD; `a9672b9` ist der ursprüngliche Prüfstand) · Ziel-Branch (Vorschlag): `dev/provider-adapters`
 
 ---
 
@@ -55,27 +55,27 @@ Nicht als Adapter beauftragt (bleiben „ungeprüfte Kandidaten“ laut Provider
 ## 3. Scope
 
 ### In Scope (ein Branch, ein Gesamtlauf)
-1. Branch `dev/provider-adapters` seriell vom Top-Branch `dev/data-monster` @ `a9672b9` (Serial-Top-Regel, kein Fan-Out von `main`).
+1. Branch `dev/provider-adapters` seriell vom Top-Branch `dev/data-monster` am in P0 festgeschriebenen HEAD (Serial-Top-Regel, kein Fan-Out von `main`).
 2. **Provider-Plattform** in `marketdata/app` + Wiring in `cmd/marketdata`:
    - Provider-/Capability-Registry (Adapter melden Deskriptoren an; UI/Service kennen keine konkreten Provider).
    - `capabilities_list` gemäß 09-Vertrag als Inventarzeilen (providerId, capabilityId, Familie, Markt, Transport, Status, Zugang, Einheit, liveStatus, evidenceId, disabledReason; Filter `providerId/market/family`).
    - Provider-/Capability-gebundene Auflösung für `instruments_list`, `fields_list`, `discovery_refresh`, `availability_probe`, `fetch_plan`, `fetch_start`, Worker-Fetcher, `jobs_list(providerId)` — **kein hartkodiertes „bybit“ mehr**.
    - Serien-/Instrumentenbindung an `provider_id` + `capability_id` (Registrierung bei Discovery; Series IDs bleiben opaque IDs).
-   - Zugangs-/Konfigurationsmodell: Credentials ausschließlich aus Umgebungsvariablen; fehlender Key ⇒ Capability-Status `access_required` mit `disabledReason`, kein Netzwerkversuch, kein App-Absturz.
+   - Zugangs-/Konfigurationsmodell: Credentials ausschließlich aus Umgebungsvariablen; fehlender Key ⇒ `accessStatus: access_required` mit `disabledReason`, kein Netzwerkversuch, kein App-Absturz.
 3. **Dashboard-Anpassung:** Provider-Auswahl und Capability-Auswahl kommen aus `capabilities_list`; Providerwechsel filtert Capabilities und setzt Auswahl zurück; nicht verfügbare Capabilities zeigen Grund; Default-Auswahl nicht mehr hart `bybit`; `dist` neu bauen.
 4. **Adapter für alle vier recherchierten Provider zusätzlich zu Bybit:**
    - **Binance Spot:** bestehenden Adapter vollständig verdrahten (Bars Ende-zu-Ende; Trades/Book wie B2 als Adapter-Capabilities mit Inventarzeilen sichtbar).
    - **FRED:** neues Paket `marketdata/providers/fred/` — Serien-Discovery/Suche, Beobachtungen inkl. Vintage-Fenster (realtime_start/end), Key-Gate; Fixtures + Vertragstests; Capability-Zeilen.
    - **Hydromancer:** neues Paket `marketdata/providers/hydromancer/` — dokumentierte Hyperliquid-Fähigkeiten (1s-OHLCV/Parquet, Fills, Orderbuch-Snapshots) gemäß Primärdoku-Prüfung; Zugangs-Gate; Fixtures + Tests.
    - **Dukascopy:** neues Paket `marketdata/providers/dukascopy/` — FX-Tickdaten über S3 Requester Pays gemäß Primärdoku-Prüfung; Zugangs-/Kosten-Gate; Fixtures + Tests.
-   - Jeder Adapter: eigenes `MAINTENANCE.md`, eigene `inventory.go` (Status getrennt: Umsetzung / Live), keine Cross-Imports zwischen Provider-Paketen (01/06 B2).
+   - Jeder Adapter: eigenes `MAINTENANCE.md`, eigene `inventory.go` (Status getrennt: Implementierung, Laufzeitzugang, Pipeline-Nutzung und Live-Nachweis), keine Cross-Imports zwischen Provider-Paketen (01/06 B2).
 5. **Tests nach jeder Phase** („immer testen“): Offline-Tests für alles Neue, `go test ./...` grün, Frontend-Build grün, `git status` sauber; Live-Proben nur opt-in mit vorhandenen Credentials (§7).
 6. Dokumentation: Provider-Karte/Inventarstand aktualisieren, neue Erkenntnisse (Primärquellen, Endpoints, Limits, Zugangswege) je Adapter in `MAINTENANCE.md` + `inventory.go`.
 
 ### Out of Scope (bewusst)
 - Push, Merge, PR, Veröffentlichung (Sebastian).
 - Live-Netzabrufe ohne ausdrücklich gesetzte Live-Flags/Credentials; keine Registrierung/Käufe/Kostenfreigaben (→ §8 externe Liste).
-- Kompletter Neuentwurf der Fetch-/Export-Pipeline für Nicht-Bar-Familien (Trades/Book/Ticks/Makro) — siehe Entscheidung D5; keine erfundene Umdeutung von Ticks/Makro in OHLCV-Bars.
+- Kompletter Neuentwurf der Fetch-/Export-Pipeline für Nicht-Bar-Familien (Trades/Book/Ticks/Makro) — siehe §7.4; keine erfundene Umdeutung von Ticks/Makro in OHLCV-Bars.
 - Ungeprüfte Kandidaten als Adapter (Tiingo, Twelve Data, etc.).
 - Umbau der heruntergeladenen Infokarte (Plan `docs/round-two/download-infokarte-plan.md`) — nicht Teil dieses Auftrags.
 - Neue Architektur- oder Provider-Prioritäten ohne primäre Doku-Prüfung.
@@ -87,7 +87,7 @@ Nicht als Adapter beauftragt (bleiben „ungeprüfte Kandidaten“ laut Provider
 ### 4.1 Provider-Plattform (Backend, `marketdata/app/...`)
 
 - **Capability-Deskriptor** (app-neutral, von Adaptern geliefert):
-  `capabilityId`, `providerId`, `family` (bars|trades|book|quotes|macro|ticks|funding|open-interest…), `market`, `transport`, `raster`/`interval` (soweit zutreffend), `unit`, `access` (`public`|`api_key`|`requester_pays`…), `authEnvNames` (nur Namen, keine Werte), `status` (`implemented`/`offline-bedient`/`access_required`/`dokumentiert-offen`/`blocked`), `liveStatus` (`NOT_RUN`|`PASS`), `evidenceId`, `documentPath`, `documentStand`, `notes`, `disabledReason`.
+  `capabilityId`, `providerId`, `family` (bars|trades|book|quotes|macro|ticks|funding|open-interest…), `market`, `transport`, `raster`/`interval` (soweit zutreffend), `unit`, `access` (`public`|`api_key`|`requester_pays`…), `authEnvNames` (nur Namen, keine Werte), `status` (`implemented`/`offline-bedient`/`dokumentiert-offen`/`blocked`), `accessStatus`, `pipelineEnabled`, `liveStatus` (`NOT_RUN`|`PASS`), `evidenceId`, `documentPath`, `documentStand`, `notes`, `disabledReason`.
 - **Registry-Schnittstelle im `app` (Consumer-Port):** Registrierung/Lookup per Capability/Provider; liefert Capability-Liste mit Filtern; liefert Instruments/FieldCatalog je Capability; liefert Fetcher je Provider/Capability. Keine universelle Provider-Klasse mit leeren Methoden (01): getrennte Familien-Ports (z. B. bestehender `JobFetcher` für Bars; optionale Familien-Ports lediglich additiv, soweit in diesem Lauf verdrahtet).
 - **Verdrahtung in `cmd/marketdata/main.go`:** alle Adapter konstruieren, in Registry einhängen; `svc.Provider`/`Worker.Fetcher`/`Worker.Discover` durch Registry-Zugriff ersetzen; Instrument-Seed/Discovery providerneutral.
 - **Auflösungspfad:**
@@ -124,7 +124,7 @@ Adapter-Regeln (einheitlich):
 - `capabilities_list` laden; Providerliste aus den Zeilen ableiten; Provider-Select dynamisch (`bybit`, `binance`, `fred`, `hydromancer`, `dukascopy`, sofern geliefert).
 - Bei Providerwechsel: `capabilityId` auf erste verfügbare Capability dieses Providers setzen (sonst leer + Grund), `seriesId`/`snapshotId` leeren (bestehende Parent-Invalidierung).
 - Capability-Select zeigt `capabilityId · status` und `disabledReason`; nicht verfügbare Capability nicht startfähig, Grund sichtbar.
-- `defaultSelection` ohne festes Provider-/Capability-Literal (Backend liefert erste gültige Auswahl; Deep-Link bleibt).
+- `defaultSelection` ohne festes Provider-/Capability-Literal (Frontend wählt nach §4.5 aus dem Inventar; gültige Deep-Links bleiben erhalten).
 - Quellen-/Abdeckungsansichten nutzen die Reihe aus Provider+Capability+Instrument unverändert weiter; Fehler sichtbar (kein stiller Zustand).
 - `npm run build` neu, `dist` eingebettet aktualisieren; Typecheck.
 
@@ -133,25 +133,35 @@ Adapter-Regeln (einheitlich):
 - Env-Variablen (Namen in Doku/Inventar, nur Werte extern):
   - `FRED_API_KEY` (Pflicht für FRED-Capabilities)
   - `HYDROMANCER_API_KEY` (bzw. nach Doku finaler Name) + optionale `HYDROMANCER_BASE_URL`
-  - `DUKASCOPY_*` + Standard-AWS-Credentials/Profil für S3 Requester Pays (exakter Mechanismus nach Doku-Check)
+  - `DUKASCOPY_*` + Standard-AWS-Credentials aus der Laufzeitumgebung für S3 Requester Pays (exakter Mechanismus nach Doku-Check)
   - Live-Flags: `BYBIT_LIVE=1`, `BINANCE_LIVE=1`, `FRED_LIVE=1`, `HYDROMANCER_LIVE=1`, `DUKASCOPY_LIVE=1` (nur mit Credentials; Tests überspringen sonst).
 - `MARKETDATA_PROVIDERS` (optional): explizite Aktivierungsliste; Default = alle registrierten Adapter (public sofort nutzbar, key-/kostenpflichtige als `access_required` sichtbar, passiv).
 - Kein Start-Netzaufruf; alle Live-Proben getrennt opt-in.
 
 ---
 
+### 4.5 Verbindliche Routing-, Kompatibilitäts- und Abnahmeregeln
+
+- **Inventar und Ausführbarkeit.** Erhalte den 09-Vertrag einschließlich Paging und stabiler Sortierung nach `providerId, capabilityId` (Filter vor Paging). `status` beschreibt die Umsetzung, `accessStatus` den Laufzeitzugang (`ready`, `access_required`, `blocked`), `liveStatus` den belegten Live-Stand. `pipelineEnabled` ist nur bei vollständig verdrahtetem Bybit-/Binance-Bars-Pfad wahr. Fetch/Probe verlangen zusätzlich einen ausführbaren Zugang und die für die Operation registrierte Capability. Adapter-only-Einträge bleiben mit eigenem Grund sichtbar, auch bei gesetzten Credentials. UI und Backend verwenden dieselben Freigabekriterien. Die bestehende Dispatch- und Rechteprüfung bleibt vorgeschaltet.
+- **Discovery und IDs.** Nutze die bestehenden 09-Eingaben weiter: Discovery ist providergebunden, Instrument- und Feldlisten sind capability- und versionsgebunden. `instrumentId` und `seriesId` bleiben unterschiedliche Bezeichner. Erhalte bestehende IDs, Listing-Epochen, Snapshots, Coverage und Objektpfade. Ergänze die Bindung im vorhandenen Katalog per wiederholbarer, atomarer Migration. Backfill nur aus eindeutigem Bestandskontext; für nachweislich alte Bybit-Bestände gilt die bisherige Bybit-Capability. Der Altdaten-Fallback bleibt auf diesen Bestand begrenzt. Neue Discovery-Daten müssen auch bei identischem Börsensymbol je Provider und Capability getrennte, stabile Serien liefern. Unbekannte, mehrdeutige oder versionsfremde Zuordnung vor Access/Netz/Jobanlage mit fachlichem Fehler abbrechen.
+- **Fetch und Wiederanlauf.** Ein Fetch-Plan darf mehrere Serien derselben Capability umfassen. Gemischte Provider oder Capabilities werden vor Planpersistenz als `INVALID_INPUT` abgewiesen. Provider-/Capability-Bindung und Discovery-Version gehören in den gespeicherten Plan und dessen Hash. `fetch_start` routet aus dem verifizierten Plan; der Worker prüft die gespeicherte Bindung und den aktuellen Zugang vor Remote-I/O oder Veröffentlichung. Discovery-Jobs beziehen den Provider aus der Anfrage, Probe-Jobs Capability und Symbol aus dem versionierten Instrument. Alte nichtterminale Jobs nur anhand ihrer eindeutigen Altbindung ausführen; sonst mit Grund terminieren, ohne Netzwerk oder Publikation. Historische Jobs bleiben lesbar. Seitenlimits und Fenster pro Capability aus dem Adaptervertrag übernehmen; Folgeabrufe müssen Fortschritt machen und bestehende Budget-/Retry-Grenzen respektieren.
+- **Abgeleitete Jobs.** Export, Curate und Recipe beziehen Herkunft aus den referenzierten Serien/Snapshots; vorhandene Multi-Input-Operationen bleiben möglich. Haben alle Quellen denselben Provider, erhält der Job dessen ID. Bei gemischter Herkunft bleibt die skalare Job-Provider-ID leer und die Einzelherkunft im bestehenden Lineage-/Quellbezug erhalten. Der bestehende skalare Filter `jobs_list(providerId)` filtert nach Job-Provider-ID.
+- **Frontend-Zustand.** Der Client liest alle relevanten Inventarseiten. Beim Einstieg gewinnt ein gültiger Deep-Link; ohne solchen Link wählt der Client die erste ausführbare Bars-Capability in Inventarreihenfolge. Beim Providerwechsel nur in dessen Capabilities suchen, Serie/Snapshot und bestehende abgeleitete Auswahl zurücksetzen. Gibt es keine ausführbare Capability, bleiben Inventar und Gründe sichtbar und Fetch-Aktionen gesperrt. Abfragen und Cache-Schlüssel an die aktive Provider-/Capability-/Versionsauswahl binden.
+- **Quellen- und Kostengates.** P0 hält je Capability Quelle, API-/Formatstand, Zugangsweg, Zeitsemantik und bekannte Limits fest. Ist der Vertrag belegt, wird der Adapter auch ohne Zugang mit Offline-Fixtures fertiggestellt. Fehlt ein implementierbarer Vertrag, dokumentiere exakt die fehlende Information und registriere einen sichtbaren `blocked`-Eintrag ohne aktiven Client; unabhängige Phasen laufen weiter. Für kostenpflichtige Abrufe sind Credentials und gesondertes Kosten-Opt-in plus begrenztes Abrufbudget erforderlich. `*_LIVE=1` allein genügt nicht. Konfiguration, Discovery und Offline-Tests dürfen keine kostenpflichtige Anfrage auslösen.
+- **Regressionstests.** Mit alter Katalog-Fixture Upgrade zweimal ausführen und unveränderte Bybit-IDs, Coverage, Objekte und Job-Historie nachweisen. Identische Symbole bei Bybit/Binance auf Isolation prüfen. Gemischten Fetch-Plan, falsche Discovery-Version, fehlenden Zugang, Adapter-only-Fetch und nicht auflösbaren Altjob jeweils vor Remote-I/O abweisen. Beide Bars-Pfade offline von Discovery/Instrument über Plan, Job und Worker bis Coverage/Export abnehmen; auch HTTP/MCP-Filter und Paging prüfen.
+
 ## 5. Umsetzungsphasen mit Gates
 
 | Phase | Inhalt | Gate (muss grün/belegt sein) |
 |---|---|---|
-| **P0** | Branch `dev/provider-adapters` von `dev/data-monster@a9672b9`; Baseline `cd marketdata && go test ./...`; `cd marketdata/dashboard && npm run build`; Doku-Preflight: Primärquellen für FRED, Hydromancer, Dukascopy prüfen (Endpoints, Auth, Limits, Zeit/Format, Kosten) und Erkenntnisse in Plan-nachführung/`MAINTENANCE.md` festhalten | Branch steht; Baseline-Ergebnis protokolliert; Doku-Check-Notizen vorhanden |
+| **P0** | Branch `dev/provider-adapters` von dem in P0 festgeschriebenen HEAD von `dev/data-monster`; Baseline `cd marketdata && go test ./...`; `cd marketdata/dashboard && npm run build`; Doku-Preflight: Primärquellen für FRED, Hydromancer, Dukascopy prüfen (Endpoints, Auth, Limits, Zeit/Format, Kosten) und Erkenntnisse in Plan-nachführung/`MAINTENANCE.md` festhalten | Basis-SHA protokolliert; sauberer Checkout, Go- und Dashboard-Baseline grün; Quellenentscheidung pro Capability dokumentiert. Bei roter Baseline den betroffenen Pfad anhalten, Fehler und Reproduktion melden und keine fachfremde Reparatur einbauen. |
 | **P1** | Provider-Plattform Backend (Registry, Capability-Deskriptoren, Routing, `capabilities_list`-Vertrag, ProviderID/Capability-Bindung, Env-/Access-Gate, Secret-Redaction); Bybit + Binance (Bars Ende-zu-Ende) registrieren; alte `bybit`-Literale entfernen; Tests anpassen/ergänzen | `go test ./...` grün; neue Tests: Registry/Filter, Routing zu Binance (kein Bybit-Aufruf), `capabilities_list` HTTP/MCP-Parität, `ProviderID` im Job, Access-Gate ohne Netz, Redaction |
 | **P2** | Dashboard dynamisch (Provider/Capability/disabledReason/Default), `dist` neu bauen | `npm run build` grün; Go-Dashboard-Tests grün; manueller/automatisierter Nachweis: Providerliste enthält mehrere Provider |
-| **P3** | Binance-Verdrahtung im laufenden Dienst verifizieren + Inventory-Zeilen (bars, trades, book; Live-Status unverändert `PASS` aus B2) | Offline-E2E: Auswahl `binance` → Instrument → Plan → Fetch → Coverage grün mit Fixture; keine Bybit-Anfrage |
+| **P3** | Binance-Verdrahtung im laufenden Dienst verifizieren + Inventory-Zeilen (bars, trades, book; B2-Live-Beleg nur für die nachgewiesenen Capabilities und den geprüften Adapterstand übernehmen) | Offline-E2E: Auswahl `binance` → Instrument → Plan → Fetch → Coverage grün mit Fixture; keine Bybit-Anfrage |
 | **P4** | FRED-Adapter (`providers/fred`): Discovery/Metadata/Observations/Vintages, Fixtures, Key-Gate, Fehler-/Redaction-Tests, Inventory, `MAINTENANCE.md`, Doku-Update Provider-Karte | `go test ./... -run Fred`/gesamte Suite grün; ohne Key keine HTTP-Anfrage; mit Fixture Key-Pfad getestet |
-| **P5** | Hydromancer-Adapter (`providers/hydromancer`): Doku-Check, Datenwege (Parquet/HTTP) gemäß Doku, Fixtures/Tests, Key-/Kosten-Gate, Inventory, `MAINTENANCE.md` | Gesamte Suite grün; ohne Key `access_required`, keine Anfrage; Parser-Fixtures deterministisch |
-| **P6** | Dukascopy-Adapter (`providers/dukascopy`): Doku-Check (S3 Requester Pays, Dateiformat/Kompression, Symbole/Zeitzonen), Fixtures/Tests, Credentials-/Kosten-Gate, Inventory, `MAINTENANCE.md`; ggf. neue LZMA-Dependency nur nach Dependency-Gate (Lizenz/Offline/Plattform) | Gesamte Suite grün; ohne Credentials `access_required`; Kostenpfad niemals automatisch |
-| **P7** | Abschluss: Doku (Provider-Karte + Bericht, `MAINTENANCE.md` je Adapter), kompletter Testlauf, Frontend-Build, `git status --porcelain` leer; Commits lokal (conventional, je Provider/Plattform); keine Testartefakte | Alle Gates grün; Abschlussbericht mit Evidenz; offene Live-Proben + §8-Liste als nächstes Go |
+| **P5** | Hydromancer-Adapter (`providers/hydromancer`): Doku-Check, Datenwege (Parquet/HTTP) gemäß Doku, Fixtures/Tests, Key-/Kosten-Gate, Inventory, `MAINTENANCE.md` | Gesamte Suite grün; belegter Vertrag: ohne erforderlichen Zugang keine Anfrage und `access_required`; Parser-Fixtures deterministisch. Fehlender Vertrag: `blocked` mit konkret fehlender Spezifikation und ohne aktiven Client. |
+| **P6** | Dukascopy-Adapter (`providers/dukascopy`): Doku-Check (S3 Requester Pays, Dateiformat/Kompression, Symbole/Zeitzonen), Fixtures/Tests, Credentials-/Kosten-Gate, Inventory, `MAINTENANCE.md`; ggf. neue LZMA-Dependency nur nach Dependency-Gate (Lizenz/Offline/Plattform) | Gesamte Suite grün; belegter Vertrag: ohne Credentials `access_required`; Kostenpfad niemals automatisch. Fehlender Vertrag: `blocked` mit konkret fehlender Spezifikation und ohne aktiven Client. |
+| **P7** | Abschluss: Doku (Provider-Karte + Bericht, `MAINTENANCE.md` je Adapter), kompletter Testlauf, Frontend-Build, `git status --porcelain` leer; Commits lokal (conventional, je Provider/Plattform); keine Testartefakte | Alle anwendbaren Gates und Regressionstests aus §4.5 grün; Abschlussbericht mit Evidenz, separat ausgewiesenen Vertragsblockern und offenen Live-Proben; §8-Liste als nächstes Go |
 
 ---
 
@@ -162,7 +172,7 @@ Adapter-Regeln (einheitlich):
 - `capabilities_list` liefert 09-konforme Inventarzeilen mit Status/Access/disabledReason und filtert nach `providerId`/`market`/`family`; HTTP und MCP liefern dasselbe fachliche Ergebnis.
 - Binance-Bars laufen offline Ende-zu-Ende über die Registry: `instruments_list` (capability `binance.spot.bars.pt1m`) → `fetch_plan` → `fetch_start` → Job `providerId=binance` → Worker nutzt Binance-Fetcher → Coverage/Objekte; kein Bybit-Aufruf, kein hardcodiertes `"bybit"`.
 - Kein Provider-Paket importiert ein anderes Provider-Paket; Adapter sind einzeln aus der Registry nehmbar (Bybit bleibt funktionsfähig).
-- FRED/Hydromancer/Dukascopy: Offline-Fixtures decken Mapping, Grenzen, Duplikate/Fehlende, Fehlerklassifikation (inkl. 401/403/429/5xx/Malformed), Capture und Wiederholung ab; ohne Konfiguration erfolgt **kein** Netzaufruf und der Status ist `access_required` mit benanntem Env-Namen.
+- FRED und alle anhand eines belegten Datenvertrags implementierbaren Hydromancer-/Dukascopy-Capabilities: Offline-Fixtures decken Mapping, Grenzen, Duplikate/Fehlende, Fehlerklassifikation (inkl. 401/403/429/5xx/Malformed), Capture und Wiederholung ab; ohne Konfiguration erfolgt **kein** Netzaufruf und bei bekanntem, fehlendem Zugang ist der Zugangsstatus `access_required` mit benanntem Env-Namen. Fehlt der Datenvertrag selbst, gilt §4.5.
 - Secrets (API-Key in URL/Query, Tokens, AWS-Credentials) erscheinen in keiner Ausgabe, keinem Log, Job-Payload, Audit oder Fehlertext; Test dafür vorhanden.
 - `cd marketdata && go test ./...` komplett grün offline; `cd marketdata/dashboard && npm run build` grün; `git status --porcelain` leer nach Testlauf.
 - Änderungen liegen als lokale Commits auf dem neuen Branch; kein Push/Merge.
@@ -172,10 +182,10 @@ Adapter-Regeln (einheitlich):
 
 ## 7. Entscheidungen mit empfohlenem Standard (GO = Übernahme; Widerspruch = anderer Standard)
 
-1. **Branch:** `dev/provider-adapters` von `dev/data-monster` (a9672b9), seriell; alle Phasen auf diesem Branch; keine Zwischen-Branches nötig.
+1. **Branch:** `dev/provider-adapters` von `dev/data-monster` am in P0 festgeschriebenen HEAD, seriell; alle Phasen auf diesem Branch; keine Zwischen-Branches nötig.
 2. **Capability-Wahrheit:** Adapter deklarieren Capability-Deskriptoren; Service/UI beziehen aus Registry; `capabilities_list` wird 09-konform auf Inventarzeilen umgestellt (Operationsliste bleibt intern; Tests werden angepasst). Grund: bestehender Vertrag + Dashboard-Erwartung; kein Zweitsystem.
 3. **Serienbindung:** Serien-/Instrumentenregister erhält `provider_id` + `capability_id`; `instruments_list` liefert capability-gebundene `seriesId` (additives Feld, Fallback `instrumentId` für Altdaten). Keine Ableitung von Semantik aus ID-Strings; IDs bleiben opak.
-4. **Nicht-Bar-Familien:** In diesem Lauf werden Adapter + Capability-Inventar + Vertragstests für alle dokumentierten Familien geliefert (Muster B1/B2); die Fetch-/Parquet-Pipeline bleibt vorerst Bars-only. Für Binance-Bars wird die Registry-Verdrahtung vollständig Ende-zu-Ende geliefert. Keine Umdeutung von FRED-Beobachtungen oder Dukascopy-Ticks in Bars. Pipeline-Anbindung weiterer Familien ist ein eigener, danach zu entscheidender Auftrag.
+4. **Adapter-Capabilities außerhalb der Bar-Pipeline:** In diesem Lauf werden Adapter + Capability-Inventar + Vertragstests für alle dokumentierten Familien geliefert (Muster B1/B2); die Fetch-/Parquet-Pipeline bleibt vorerst Bars-only. Für Binance-Bars wird die Registry-Verdrahtung vollständig Ende-zu-Ende geliefert. Keine Umdeutung von FRED-Beobachtungen oder Dukascopy-Ticks in Bars. Pipeline-Anbindung weiterer Familien ist ein eigener, danach zu entscheidender Auftrag.
 5. **Zugänge:** Credentials ausschließlich Env; fehlend ⇒ sichtbar `access_required`; Implementierung und Offline-Tests laufen ohne Keys vollständig durch. Externe Beschaffung gesammelt nach Abschluss (§8).
 6. **Dukascopy-Kompression (falls Doku LZMA/bi5 bestätigt):** geprüfte, reine Go-Library (z. B. `github.com/ulikunitz/xz`, Lizenz/Offline/Plattform im Dependency-Gate prüfen) statt Shell-Aufruf/cgo; nur wenn Primärdoku das Format bestätigt.
 7. **Kein Provider-/Netzaufruf beim Start;** Live-Proben nur per `*_LIVE=1` plus Credentials; Live-Status erst nach belegter Probe `PASS`.
@@ -187,7 +197,7 @@ Adapter-Regeln (einheitlich):
 
 1. **FRED:** kostenlosen API-Key registrieren (fred.stlouisfed.org) → `FRED_API_KEY` setzen; danach `FRED_LIVE=1`-Probe (Series Search, Observations, Vintages).
 2. **Hydromancer:** Zugangsweg/Kosten laut Primärdoku klären, ggf. Account/Key beschaffen und Kostenfreigabe erteilen; Env setzen; Live-Probe.
-3. **Dukascopy:** AWS-Zugang/Profil für S3 Requester Pays einrichten, Requester-Pays-Kostenfreigabe/Budget festlegen; Zielmärkte bestätigen; Live-Probe nur nach Kostenfreigabe.
+3. **Dukascopy:** AWS-Zugang für S3 Requester Pays einrichten, Requester-Pays-Kostenfreigabe/Budget festlegen; Zielmärkte bestätigen; Live-Probe nur nach Kostenfreigabe.
 4. **Region/Netz:** Zugangsbeschränkungen für Bybit/Binance aus dem Zielnetz prüfen (Live-Proben).
 5. **Optional:** Entscheidung zu späterer Pipeline-Anbindung von Trades/Book/Ticks/Makro-Familien (nicht blockierend für Adapter-Lieferung).
 
@@ -197,7 +207,7 @@ Adapter-Regeln (einheitlich):
 
 - **FRED-Key im Query-String:** muss aus Fehlermeldungen/URLs/Captures redigiert werden; sonst Secret-Leak in Logs/Audit/Jobs.
 - **Dukascopy Requester Pays:** jeder Abruf kann Kosten erzeugen → niemals automatisch, harte Gates/Budget, nur explizite Live-Probe.
-- **Hydromancer-Doku unklar:** Zugriffsmodell/Abdeckung sind laut Provider-Karte offen; in P5 zuerst primäre Doku prüfen; wenn Zugang ohne Freigabe nicht möglich, bleibt Capability `access_required`/`blocked` mit Grund — kein Fake-Provider.
+- **Hydromancer-Doku unklar:** Zugriffsmodell/Abdeckung sind laut Provider-Karte offen; in P0 zuerst primäre Doku prüfen; wenn Zugang ohne Freigabe nicht möglich, bleibt Capability `access_required`/`blocked` mit Grund — kein Fake-Provider.
 - **Pipeline-Grenze:** Nur Bars sind derzeit speicher-/exportfähig; Nicht-Bar-Familien dürfen nicht als „fertig ladbar“ dargestellt werden; Status unterscheidet `offline-bedient` (Adapter) und Pipeline-Nutzung; Dashboard disabledReason.
 - **Testvertrag `capabilities_list`:** bestehende Tests (`transport/contract_test.go`, ggf. Acceptance) prüfen Operationslisten-Länge → bei Umstellung mitziehen; HTTP/MCP-Parität wahren.
 - **Hartkodierte Provider-Literale** können leicht zurückkehren; Regressionstest (Fetch mit Binance-Serie darf keinen Bybit-Fetcher aufrufen) + Review.
