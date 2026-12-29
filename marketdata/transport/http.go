@@ -1,8 +1,8 @@
 package transport
 
 import (
-	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 
@@ -27,18 +27,10 @@ func NewHandler(svc *app.Service, resolve ActorResolver) http.Handler {
 			writeErr(w, &domain.AppError{Code: domain.ErrInvalidInput, Message: "POST required"})
 			return
 		}
-		body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
-		if err != nil {
-			writeErr(w, domain.InvalidInput("body", "cannot read request body"))
+		params, perr := decodeRequestObject(w, r)
+		if perr != nil {
+			writeErr(w, perr)
 			return
-		}
-		params := map[string]any{}
-		if len(body) > 0 {
-			dec := json.NewDecoder(bytes.NewReader(body))
-			if err := dec.Decode(&params); err != nil {
-				writeErr(w, domain.InvalidInput("params", "request body must be a JSON object"))
-				return
-			}
 		}
 		actor := resolve(r)
 		env, aerr := svc.Dispatch(app.Request{OperationID: op, Actor: actor, Params: params})
@@ -49,6 +41,45 @@ func NewHandler(svc *app.Service, resolve ActorResolver) http.Handler {
 		writeJSON(w, http.StatusOK, env)
 	})
 	return mux
+}
+
+// decodeRequestObject reads exactly one JSON object from the body.
+// WHY MaxBytesReader + EOF check (task 07): a plain LimitReader+ReadAll
+// silently truncated oversized bodies (then failed confusingly), and a
+// single Decode accepts trailing garbage or a second JSON value that
+// would be ignored — ambiguous requests must be refused, not guessed.
+// An empty body remains valid and yields empty params (existing
+// clients POST {}-less bodies for parameter-free operations).
+func decodeRequestObject(w http.ResponseWriter, r *http.Request) (map[string]any, *domain.AppError) {
+	r.Body = http.MaxBytesReader(w, r.Body, MaxHTTPBytes)
+	dec := json.NewDecoder(r.Body)
+	params := map[string]any{}
+	if err := dec.Decode(&params); err != nil {
+		if errors.Is(err, io.EOF) {
+			return params, nil // empty body: no params
+		}
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			return nil, domain.InvalidInput("body", "request body exceeds 1 MiB")
+		}
+		return nil, domain.InvalidInput("params", "request body must be a JSON object")
+	}
+	if params == nil {
+		// WHY: JSON null decodes into a nil map without error; null is
+		// not the documented object shape.
+		return nil, domain.InvalidInput("params", "request body must be a JSON object")
+	}
+	var extra any
+	if err := dec.Decode(&extra); !errors.Is(err, io.EOF) {
+		// WHY not EOF: a second value or trailing garbage means the
+		// request does not consist of exactly one JSON object.
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			return nil, domain.InvalidInput("body", "request body exceeds 1 MiB")
+		}
+		return nil, domain.InvalidInput("params", "request body must contain exactly one JSON object")
+	}
+	return params, nil
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
