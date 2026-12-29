@@ -95,7 +95,13 @@ p95 der lokalen Auswahlreaktion: siehe Abschnitt „Sichtbare Browserfahrt“
 		status(p95Chart, 500),
 		benchCatalog, float64(coldCatalog.Microseconds())/1000, float64(catalogBytes), p95Catalog,
 		status(p95Catalog, 100))
-	out := filepath.Join("..", "..", "docs", "round-two", "A8-messbericht.md")
+	// WHY temp by default (task 08): a standard test run must leave the
+	// git working tree unchanged. The versioned report is rewritten only
+	// on explicit opt-in (E8C_WRITE_REPORT=1).
+	out := filepath.Join(t.TempDir(), "A8-messbericht.md")
+	if os.Getenv("E8C_WRITE_REPORT") == "1" {
+		out = filepath.Join("..", "..", "docs", "round-two", "A8-messbericht.md")
+	}
 	// WHY preserve: the visible-browser section is appended by the CDP
 	// harness; regenerating server numbers must not erase its evidence.
 	if prev, err := os.ReadFile(out); err == nil {
@@ -106,6 +112,9 @@ p95 der lokalen Auswahlreaktion: siehe Abschnitt „Sichtbare Browserfahrt“
 	}
 	if err := os.WriteFile(out, []byte(report), 0o644); err != nil {
 		t.Fatal(err)
+	}
+	if os.Getenv("E8C_WRITE_REPORT") != "1" {
+		t.Logf("perf report written to temp file %s (set E8C_WRITE_REPORT=1 to update the versioned report)", out)
 	}
 	t.Logf("chart cold=%.2fms p95=%.2fms catalog cold=%.2fms p95=%.2fms",
 		float64(coldChart.Microseconds())/1000, p95Chart,
