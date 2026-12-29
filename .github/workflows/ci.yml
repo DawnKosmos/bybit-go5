@@ -1,0 +1,80 @@
+# CI for the root SDK module and the marketdata module (task 10).
+# WHY recursive submodules: the generator consumes the pinned Bybit
+# docs under libs/bybit-docs; a shallow checkout would silently
+# generate from an empty docs root.
+# WHY separate jobs: the modules pin different Go versions
+# (root go 1.19 language level, marketdata go 1.26) and must each
+# prove build/vet/test/race independently — a green root must never
+# mask a red marketdata.
+# WHY no credentials anywhere: standard tests are offline mocks
+# (task 01). Live probes stay explicit opt-ins (BYBIT_LIVE=1,
+# BINANCE_LIVE=1, E8C_BROWSER=1) and are never enabled here.
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  root:
+    name: root module
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.x"
+          cache-dependency-path: go.sum
+      - name: Build
+        run: go build ./...
+      - name: Vet
+        run: go vet ./...
+      - name: Test
+        run: go test -timeout 10m ./...
+      - name: Race tests
+        run: go test -race -timeout 10m ./...
+      - name: Generator reproducibility (regenerate twice, must match committed output)
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp1="$(mktemp -d)" && tmp2="$(mktemp -d)"
+          go run ./cmd/bybitgen --docs-root=libs/bybit-docs/docs/v5 --out-models="$tmp1/models" --out-client="$tmp1/client"
+          go run ./cmd/bybitgen --docs-root=libs/bybit-docs/docs/v5 --out-models="$tmp2/models" --out-client="$tmp2/client"
+          diff -r "$tmp1/models" "$tmp2/models"
+          diff -r "$tmp1/client" "$tmp2/client"
+          for f in "$tmp1"/models/*.go; do
+            cmp "$f" "models/$(basename "$f")" || { echo "generated model differs from committed: $f"; exit 1; }
+          done
+          for f in "$tmp1"/client/*.go; do
+            cmp "$f" "$(basename "$f")" || { echo "generated client differs from committed: $f"; exit 1; }
+          done
+
+  marketdata:
+    name: marketdata module
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: marketdata
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: marketdata/go.mod
+          cache-dependency-path: marketdata/go.sum
+      - name: Build
+        run: go build ./...
+      - name: Vet
+        run: go vet ./...
+      - name: Test
+        run: go test -timeout 25m ./...
+      - name: Race tests
+        run: go test -race -timeout 25m ./...

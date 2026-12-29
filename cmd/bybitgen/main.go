@@ -97,6 +97,12 @@ func main() {
 	if err := os.MkdirAll(*outModels, 0o755); err != nil {
 		fatalf("create models dir: %v", err)
 	}
+	// WHY also create the client dir: cleanupClientFiles reads it before
+	// any file is written; a fresh temp target (CI repro check) failed
+	// with "no such file or directory" instead of generating (task 10).
+	if err := os.MkdirAll(*outClient, 0o755); err != nil {
+		fatalf("create client dir: %v", err)
+	}
 	if err := writeModelsBase(*outModels); err != nil {
 		fatalf("write models base: %v", err)
 	}
