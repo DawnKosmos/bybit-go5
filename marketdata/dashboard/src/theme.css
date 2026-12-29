@@ -66,6 +66,19 @@ body { font: 13px/1.45 ui-sans-serif, system-ui, -apple-system, sans-serif; }
 .md-table th, .md-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); }
 .md-table th { color: var(--text-dim); font-weight: 500; font-size: 11px; text-transform: uppercase; }
 .md-hatch { background: repeating-linear-gradient(45deg, transparent, transparent 6px, var(--line) 6px, var(--line) 8px); }
+/* Accordion (infocard plan): row stays visible, panel expands below it.
+   0fr->1fr keeps the transition GPU-light and clips content while closed;
+   prefers-reduced-motion above disables the animation globally. */
+.md-acc-panel { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 180ms ease; }
+.md-acc-item.md-acc-open > .md-acc-panel { grid-template-rows: 1fr; }
+.md-acc-inner { min-height: 0; overflow: hidden; }
+.md-skel { background: var(--surface-2); border-radius: 3px; position: relative; overflow: hidden; }
+.md-skel::after {
+  content: ''; position: absolute; inset: 0;
+  background: linear-gradient(90deg, transparent, var(--line), transparent);
+  transform: translateX(-100%); animation: md-shimmer 1.2s infinite;
+}
+@keyframes md-shimmer { to { transform: translateX(100%); } }
 @media (max-width: 1280px) {
   .md-shell { grid-template-columns: 200px minmax(0, 1fr); }
   .md-inspector { position: fixed; right: 0; top: 0; bottom: 0; width: 320px; z-index: 20; box-shadow: -8px 0 24px #0008; }

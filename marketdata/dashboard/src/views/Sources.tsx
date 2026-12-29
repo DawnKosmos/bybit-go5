@@ -52,9 +52,13 @@ export function SourcesView({ cfg, sel, patch }: ViewProps) {
       </div>
       <StateBox query={inst} />
       {/* WHY custom non-virtualized list instead of DataTable: the open
-          InfoCard is a variable-height panel that replaces its row; the
+          InfoCard is a variable-height accordion panel below its row; the
           fixed 32px virtualizer cannot host it (plan §4). */}
-      <div className="tabular" style={{ maxHeight: 560, overflow: 'auto', border: '1px solid var(--line)' }}>
+      <div
+        className="tabular"
+        style={{ maxHeight: 560, overflow: 'auto', border: '1px solid var(--line)' }}
+        onKeyDown={(e) => { if (e.key === 'Escape' && openId) setOpenId(''); }}
+      >
         <div className="md-table" style={{ position: 'sticky', top: 0, zIndex: 1, background: 'var(--surface)' }}>
           <div style={{ display: 'flex' }}>
             {head('Instrument', 220)}
@@ -64,36 +68,47 @@ export function SourcesView({ cfg, sel, patch }: ViewProps) {
           </div>
         </div>
         {items.map((r) => {
-          if (openId === r.instrumentId) {
-            return (
-              <InfoCard
-                key={r.instrumentId}
-                cfg={cfg}
-                sel={sel}
-                patch={patch}
-                instrument={r}
-                capabilityId={sel.capabilityId}
-                onClose={() => setOpenId('')}
-              />
-            );
-          }
+          const open = openId === r.instrumentId;
+          const panelId = `infocard-panel-${r.instrumentId}`;
           return (
-            <div key={r.instrumentId} style={{ display: 'flex', alignItems: 'center', height: 34, borderBottom: '1px solid var(--line)' }}>
-              <div style={{ width: 220, flexShrink: 0, padding: '0 8px' }}>
-                <button
-                  className="md-btn"
-                  aria-expanded={false}
-                  aria-current={r.instrumentId === sel.seriesId ? 'page' : undefined}
-                  onClick={() => toggle(r)}
-                >
-                  {r.symbol}
-                </button>
+            <div key={r.instrumentId} className={`md-acc-item${open ? ' md-acc-open' : ''}`}>
+              {/* WHY row stays mounted: triggering the card must keep the
+                  clicked button in place (focus/scroll) and expand below
+                  it; only the single open panel mounts InfoCard data. */}
+              <div style={{ display: 'flex', alignItems: 'center', height: 34, borderBottom: '1px solid var(--line)' }}>
+                <div style={{ width: 220, flexShrink: 0, padding: '0 8px' }}>
+                  <button
+                    className="md-btn"
+                    aria-expanded={open}
+                    aria-controls={panelId}
+                    aria-current={r.instrumentId === sel.seriesId ? 'page' : undefined}
+                    onClick={() => toggle(r)}
+                  >
+                    {r.symbol} <span aria-hidden="true">{open ? '▾' : '▸'}</span>
+                  </button>
+                </div>
+                <div style={{ width: 110, flexShrink: 0, padding: '0 8px' }}>
+                  <span className={r.status === 'bedient' ? '' : 'md-warn'}>{r.status}</span>
+                </div>
+                <div style={{ width: 180, flexShrink: 0, padding: '0 8px' }}>{r.listingEpoch ?? 'unbekannt'}</div>
+                <div style={{ width: 80, flexShrink: 0, padding: '0 8px' }}>{r.version}</div>
               </div>
-              <div style={{ width: 110, flexShrink: 0, padding: '0 8px' }}>
-                <span className={r.status === 'bedient' ? '' : 'md-warn'}>{r.status}</span>
+              <div id={panelId} className="md-acc-panel" role="region" aria-label={`Infokarte ${r.symbol}`}>
+                <div className="md-acc-inner">
+                  {open && (
+                    <div style={{ padding: '8px 4px 10px' }}>
+                      <InfoCard
+                        cfg={cfg}
+                        sel={sel}
+                        patch={patch}
+                        instrument={r}
+                        capabilityId={sel.capabilityId}
+                        onClose={() => setOpenId('')}
+                      />
+                    </div>
+                  )}
+                </div>
               </div>
-              <div style={{ width: 180, flexShrink: 0, padding: '0 8px' }}>{r.listingEpoch ?? 'unbekannt'}</div>
-              <div style={{ width: 80, flexShrink: 0, padding: '0 8px' }}>{r.version}</div>
             </div>
           );
         })}

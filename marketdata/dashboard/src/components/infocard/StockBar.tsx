@@ -1,10 +1,22 @@
 import { coverageDisplay, type CoverageItem } from './model';
+import { SkeletonLine } from './Skeleton';
 
 // Bestand bar per plan §4/§4.1: green = confirmed present slots, red =
 // confirmed gaps, hatched neutral = unknown denominator (never red or
 // green). Counts and gap list come verbatim from coverage_get via
 // coverageDisplay so UI numbers match the API.
-export function StockBar({ item }: { item?: CoverageItem }) {
+// WHY loading branch: keeps the section height stable and visible while
+// coverage_get is in flight, instead of flashing "unknown" (hatched).
+export function StockBar({ item, loading }: { item?: CoverageItem; loading?: boolean }) {
+  if (loading) {
+    return (
+      <div style={{ display: 'grid', gap: 4 }} aria-busy="true">
+        <div className="md-label">Bestand im Zeitraum</div>
+        <SkeletonLine height={18} />
+        <SkeletonLine width="60%" />
+      </div>
+    );
+  }
   const d = coverageDisplay(item);
   return (
     <div style={{ display: 'grid', gap: 4 }}>

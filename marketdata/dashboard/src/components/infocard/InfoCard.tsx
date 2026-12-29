@@ -177,8 +177,8 @@ export function InfoCard({ cfg, sel, patch, instrument, capabilityId, onClose }:
         }}
       />
 
-      <StateBox query={cov} />
-      <StockBar item={coverageItem} />
+      {cov.error && <StateBox query={cov} />}
+      <StockBar item={coverageItem} loading={cov.isPending} />
 
       <FieldPresence
         fields={catalog}

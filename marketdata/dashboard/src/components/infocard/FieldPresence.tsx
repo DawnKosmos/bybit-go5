@@ -1,4 +1,5 @@
 import { fieldLogicalName, type FieldInfo, type PresenceEntry } from './model';
+import { SkeletonLine } from './Skeleton';
 
 // Felddefinition und tatsächliche Belegung getrennt anzeigen (plan
 // §4.1): definition comes from fields_list (provider catalog), presence
@@ -15,6 +16,15 @@ export function FieldPresence({
   return (
     <div style={{ display: 'grid', gap: 4 }}>
       <div className="md-label">Felddefinition und Belegung</div>
+      {loading && fields.length === 0 && (
+        <div style={{ display: 'grid', gap: 4 }} aria-busy="true">
+          {/* WHY three skeleton rows: roughly the catalog size, so the
+              accordion opens with visible structure and no blank area. */}
+          <SkeletonLine width="45%" />
+          <SkeletonLine width="55%" />
+          <SkeletonLine width="40%" />
+        </div>
+      )}
       {loading && <div className="md-label" role="status">Belegung wird geladen …</div>}
       {error && <div className="md-err" role="alert">Feld-Belegung: {error}</div>}
       <div style={{ display: 'grid', gap: 2 }}>
