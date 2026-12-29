@@ -18,10 +18,33 @@ export interface Envelope<T = unknown> {
 }
 
 export class ApiError extends Error {
-  constructor(public code: string, message: string, public field?: string) {
+  // WHY retryable travels with the error: the server already declares
+  // transient failures (e.g. PROVIDER_DOWN on a TLS EOF) retryable in
+  // the envelope; the query layer retries exactly those, never 4xx.
+  // WHY explicit fields instead of parameter properties: Node's type
+  // stripping (dashboard/tests) cannot parse parameter properties.
+  code: string;
+  field?: string;
+  retryable: boolean;
+  constructor(code: string, message: string, field?: string, retryable = false) {
     super(message);
     this.name = 'ApiError';
+    this.code = code;
+    this.field = field;
+    this.retryable = retryable;
   }
+}
+
+const MAX_QUERY_RETRIES = 2;
+
+// WHY bounded and selective: the global client used retry:false, so one
+// transient EOF from api.bybit.com emptied every list for the whole
+// session. Retry only server-declared retryable errors and fetch-level
+// TypeErrors (server unreachable), at most MAX_QUERY_RETRIES times.
+export function shouldRetryQuery(failureCount: number, error: unknown): boolean {
+  if (failureCount >= MAX_QUERY_RETRIES) return false;
+  if (error instanceof ApiError) return error.retryable;
+  return error instanceof TypeError;
 }
 
 export interface DashboardConfig {
@@ -89,7 +112,16 @@ export async function call<T>(
   });
   const body = (await response.json()) as Envelope<T>;
   if (body.error || !response.ok) {
-    throw new ApiError(body.error?.code ?? 'TRANSPORT', body.error?.message ?? `HTTP ${response.status}`, body.error?.field);
+    // WHY flat fallback: transport-level guards answer with a flat
+    // {code,message,retryable} body instead of the envelope error node;
+    // without this read, LIMIT/transport errors lost code and retry flag.
+    const flat = body as unknown as { code?: string; message?: string; retryable?: boolean };
+    throw new ApiError(
+      body.error?.code ?? flat.code ?? 'TRANSPORT',
+      body.error?.message ?? flat.message ?? `HTTP ${response.status}`,
+      body.error?.field,
+      body.error?.retryable ?? flat.retryable ?? response.status >= 500,
+    );
   }
   return body.result as T;
 }

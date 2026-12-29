@@ -30,6 +30,9 @@ const (
 type Adapter struct {
 	BaseURL string
 	Now     func() time.Time
+	// RetrySleep is injectable so retry tests run without real waits.
+	// WHY nil=time.Sleep: production backoff stays visible in code below.
+	RetrySleep func(time.Duration)
 	// Category selects the kline product type. WHY empty=spot: existing
 	// constructions keep working, while B1 derivatives bars (linear/
 	// inverse) reuse the identical kline contract via Category:"linear".
@@ -194,15 +197,35 @@ func mapKlineRow(seriesID string, row []string, pos int64, now time.Time) (domai
 // discovery_refresh (A4 job path). Listing epoch: the spot model carries
 // no launchTime, so ListingEpoch stays empty (unknown, never guessed).
 func (a *Adapter) SpotInstruments() ([]app.InstrumentInfo, error) {
-	tr := &CaptureTransport{}
-	hc := NewCaptureClient(context.Background(), tr)
-	cl, err := bybitclient.New(hc, a.BaseURL, nil, false)
-	if err != nil {
-		return nil, err
+	// WHY retry only transport failures (no HTTP status): the live
+	// api.bybit.com endpoint intermittently aborts TLS with EOF
+	// (observed 2026-12-29: 2/5 calls, otherwise identical requests
+	// succeed) and the dashboard issues this list once with retry:false,
+	// so one EOF emptied the whole instrument list. HTTP-status errors
+	// are definitive and must surface immediately, never hammered.
+	const maxAttempts = 3
+	sleep := a.RetrySleep
+	if sleep == nil {
+		sleep = time.Sleep
 	}
-	resp, err := cl.GetMarketInstrumentsInfoSpot(models.GetMarketInstrumentsInfoRequest{Limit: 1000})
-	if err != nil {
-		return nil, fmt.Errorf("spot instruments failed (status %d): %w", tr.Capture.StatusCode, err)
+	var resp *models.GetMarketInstrumentsInfoSpotResponse
+	for attempt := 0; attempt < maxAttempts; attempt++ {
+		tr := &CaptureTransport{}
+		hc := NewCaptureClient(context.Background(), tr)
+		cl, err := bybitclient.New(hc, a.BaseURL, nil, false)
+		if err != nil {
+			return nil, err
+		}
+		resp, err = cl.GetMarketInstrumentsInfoSpot(models.GetMarketInstrumentsInfoRequest{Limit: 1000})
+		if err == nil {
+			break
+		}
+		if tr.Capture.StatusCode != 0 || tr.Capture.Incomplete || attempt == maxAttempts-1 {
+			return nil, fmt.Errorf("spot instruments failed (status %d): %w", tr.Capture.StatusCode, err)
+		}
+		// WHY 200ms doubling: EOF aborts are transient CDN resets, not
+		// rate limits (no HTTP response to honour Retry-After on).
+		sleep(time.Duration(200<<attempt) * time.Millisecond)
 	}
 	out := make([]app.InstrumentInfo, 0, len(resp.List))
 	for _, it := range resp.List {

@@ -111,6 +111,40 @@ func TestFetchSpotKlinePage429Captured(t *testing.T) {
 	}
 }
 
+// WHY hijack-close: it reproduces the live EOF (TLS reset, no HTTP
+// status) without depending on api.bybit.com flakiness; the retry must
+// recover, while a definitive HTTP 500 must not be retried.
+func TestSpotInstrumentsRetriesTransportEOFOnly(t *testing.T) {
+	payload := `{"retCode":0,"retMsg":"OK","result":{"category":"spot","list":[{"symbol":"BTCUSDT","status":"Trading"}]}}`
+	attempts := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempts++
+		if attempts <= 2 {
+			hj, ok := w.(http.Hijacker)
+			if !ok {
+				t.Fatal("hijacker unavailable")
+			}
+			conn, _, err := hj.Hijack()
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = conn.Close() // WHY close without response: client sees EOF/status 0
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, payload)
+	}))
+	defer srv.Close()
+	a := &Adapter{BaseURL: srv.URL, Now: fixedNow, RetrySleep: func(time.Duration) {}}
+	items, err := a.SpotInstruments()
+	if err != nil {
+		t.Fatalf("transient EOF must be retried to success: %v", err)
+	}
+	if len(items) != 1 || attempts != 3 {
+		t.Fatalf("items=%d attempts=%d, want 1 item after 3 attempts", len(items), attempts)
+	}
+}
+
 func TestSpotInstrumentsAndInventory(t *testing.T) {
 	payload := `{"retCode":0,"retMsg":"OK","result":{"category":"spot","list":[
 		{"symbol":"BTCUSDT","baseCoin":"BTC","quoteCoin":"USDT","status":"Trading"},

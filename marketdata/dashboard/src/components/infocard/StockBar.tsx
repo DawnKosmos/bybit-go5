@@ -7,7 +7,18 @@ import { SkeletonLine } from './Skeleton';
 // coverageDisplay so UI numbers match the API.
 // WHY loading branch: keeps the section height stable and visible while
 // coverage_get is in flight, instead of flashing "unknown" (hatched).
-export function StockBar({ item, loading }: { item?: CoverageItem; loading?: boolean }) {
+export function StockBar({ item, loading, error }: { item?: CoverageItem; loading?: boolean; error?: string }) {
+  // WHY error before the hatched unknown bar: a failed coverage_get must
+  // read as a visible failure, never as a neutral placeholder bar that
+  // looks like "no data" (2026-12-29 dashboard feedback).
+  if (error) {
+    return (
+      <div style={{ display: 'grid', gap: 4 }}>
+        <div className="md-label">Bestand im Zeitraum</div>
+        <div className="md-err" role="alert">Bestand nicht lesbar: {error}</div>
+      </div>
+    );
+  }
   if (loading) {
     return (
       <div style={{ display: 'grid', gap: 4 }} aria-busy="true">

@@ -1,7 +1,7 @@
 import { QueryClient, useQuery } from '@tanstack/react-query';
 import * as Dialog from '@radix-ui/react-dialog';
 import { useEffect, useState } from 'react';
-import { call, defaultSelection, type DashboardConfig, type Selection } from './api';
+import { call, defaultSelection, shouldRetryQuery, type DashboardConfig, type Selection } from './api';
 import { AnalysisView, CurationView } from './views/Analysis';
 import { ChartView } from './views/Chart';
 import { CoverageView, JobsView } from './views/Coverage';
@@ -130,5 +130,8 @@ function Shell({ cfg }: { cfg: DashboardConfig }) {
 
 export { Shell };
 export function makeQueryClient() {
-  return new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } } });
+  // WHY shouldRetryQuery instead of retry:false: transient provider or
+  // network failures (declared retryable by the server) must recover
+  // once instead of leaving empty lists; deterministic 4xx never retry.
+  return new QueryClient({ defaultOptions: { queries: { retry: shouldRetryQuery, refetchOnWindowFocus: false } } });
 }

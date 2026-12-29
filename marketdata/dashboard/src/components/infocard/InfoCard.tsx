@@ -2,7 +2,7 @@ import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { call, type DashboardConfig, type Selection } from '../../api';
 import type { InstrumentRow } from '../../views/types';
-import { StateBox, UtcRangePicker } from '../Common';
+import { UtcRangePicker } from '../Common';
 import { FieldPresence } from './FieldPresence';
 import { InfoActions } from './InfoActions';
 import { StockBar } from './StockBar';
@@ -177,8 +177,7 @@ export function InfoCard({ cfg, sel, patch, instrument, capabilityId, onClose }:
         }}
       />
 
-      {cov.error && <StateBox query={cov} />}
-      <StockBar item={coverageItem} loading={cov.isPending} />
+      <StockBar item={coverageItem} loading={cov.isPending} error={cov.error ? errLabel(cov.error) : undefined} />
 
       <FieldPresence
         fields={catalog}
