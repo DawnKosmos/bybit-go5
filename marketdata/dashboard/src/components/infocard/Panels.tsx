@@ -1,5 +1,5 @@
 import { formatBytes } from './file';
-import { formatGaps } from './model';
+import { formatGaps } from './coverage';
 import type { FetchPlanResp, PreviewResp } from './types';
 
 // Plan panel (plan §4 mockup): slots/requests/bytes forecast, visible

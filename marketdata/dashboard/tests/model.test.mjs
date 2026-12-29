@@ -5,8 +5,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  aggregatePresence, coverageDisplay, resolveSnapshots,
+  aggregatePresence, outsideWindowBounds, resolveSnapshots,
+  sectionState, summarizeSections,
 } from '../src/components/infocard/model.ts';
+// WHY Direktimport: coverageDisplay lebt in coverage.ts (300-Zeilen-
+// Modularisierung); Node-ESM löst extensionlose Re-Exports nicht auf.
+import { coverageDisplay } from '../src/components/infocard/coverage.ts';
 
 const snap = (id, createdAt, start, end) => ({
   snapshotId: id, createdAt, start, end, barObjectCount: 1, bytes: 10,
@@ -79,4 +83,35 @@ test('aggregatePresence: zero excluded is present, missing is red, no proof unkn
   ];
   const out = aggregatePresence(rows, ['volume', 'turnover', 'open']);
   assert.deepEqual(out.map((p) => p.state), ['present', 'missing', 'unknown']);
+});
+
+// Fixplan §1: Abschnittszustände deterministisch aus Abfrage-Ergebnissen.
+// WHY: Rückbau (z. B. Fehler wie "bereit" behandeln) muss hart fehlschlagen.
+test('sectionState: loading ohne Daten, stale bei Fehler mit Daten, error ohne Daten', () => {
+  assert.equal(sectionState({ isPending: true, isError: false, hasData: false, isEmpty: false }), 'loading');
+  assert.equal(sectionState({ isPending: false, isError: true, hasData: true, isEmpty: false }), 'stale');
+  assert.equal(sectionState({ isPending: false, isError: true, hasData: false, isEmpty: false }), 'error');
+  assert.equal(sectionState({ isPending: false, isError: false, hasData: true, isEmpty: true }), 'empty');
+  assert.equal(sectionState({ isPending: false, isError: false, hasData: true, isEmpty: false }), 'ready');
+});
+
+test('summarizeSections: Teilweise geprüft listet geprüfte und fehlende Abschnitte', () => {
+  const s = summarizeSections({ Stände: 'ready', Bestand: 'error', Felder: 'empty', Belegung: 'loading' });
+  assert.deepEqual(s.checked, ['Stände', 'Felder']);
+  assert.deepEqual(s.missing, ['Bestand', 'Belegung']);
+  const all = summarizeSections({ Stände: 'ready', Bestand: 'ready' });
+  assert.deepEqual(all.missing, []);
+});
+
+test('outsideWindowBounds: Grenzen nur, wenn alle Stände außerhalb liegen', () => {
+  const list = [
+    snap('a', '2026-01-01T00:00:00Z', '2026-01-05T00:00:00Z', '2026-01-05T01:00:00Z'),
+    snap('b', '2026-01-02T00:00:00Z', '2026-01-03T00:00:00Z', '2026-01-03T02:00:00Z'),
+  ];
+  const b = outsideWindowBounds(list, '2026-01-01T00:00:00Z', '2026-01-02T00:00:00Z');
+  assert.equal(b.start, '2026-01-03T00:00:00.000Z');
+  assert.equal(b.end, '2026-01-05T01:00:00.000Z');
+  // Ein schneidender Stand → keine Außen-Grenzen (Fenster trifft Bestand).
+  assert.equal(outsideWindowBounds(list, '2026-01-03T00:00:00Z', '2026-01-04T00:00:00Z'), undefined);
+  assert.equal(outsideWindowBounds([], '2026-01-01T00:00:00Z', '2026-01-02T00:00:00Z'), undefined);
 });

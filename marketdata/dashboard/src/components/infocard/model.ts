@@ -127,110 +127,14 @@ export function resolveSnapshots(
   return { mode: 'latest', ids: selected.map((s) => s.snapshotId), items: selected, primary };
 }
 
-export interface BarSegment { kind: 'ok' | 'gap' | 'unknown'; flex: number }
+// WHY kein Runtime-Re-Export: coverage helpers moved to ./coverage.ts
+// (300-line modularization, coding-best-practice §1); Aufrufer
+// importieren sie direkt von dort. Ein extensionloser Runtime-Re-Export
+// (`from './coverage'`) wäre für den Node-ESM-Testloader nicht
+// auflösbar (ERR_MODULE_NOT_FOUND) — der Typ-Re-Export wird dagegen
+// beim Type-Stripping entfernt und bleibt unkritisch.
+export type { BarSegment, CoverageDisplay } from './coverage';
 
-export interface CoverageDisplay {
-  known: boolean;
-  present: number;
-  missing: number;
-  expected: number;
-  gaps: RangeParam[];
-  segments: BarSegment[];
-  summary: string;
-  gapsText: string;
-}
-
-export function formatUtc(iso?: string): string {
-  if (!iso) return '—';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toISOString().replace('T', ' ').replace(/:\d{2}(\.\d+)?Z$/, ' UTC').replace(/Z$/, ' UTC');
-}
-
-export function formatGap(g: RangeParam): string {
-  const a = formatUtc(g.start);
-  const b = formatUtc(g.end);
-  const dayA = a.slice(0, 10);
-  const dayB = b.slice(0, 10);
-  if (dayA === dayB) {
-    const tA = a.slice(11, 16);
-    const tB = b.slice(11, 16);
-    return `${dayA} ${tA}–${tB}`;
-  }
-  return `${a} – ${b}`;
-}
-
-export function formatGaps(gaps: RangeParam[]): string {
-  return gaps.map(formatGap).join(', ');
-}
-
-// coverageDisplay maps coverage_get to the §4 bar: green = present slots,
-// red = confirmed gaps, neutral hatched = unknown denominator (never
-// painted red or green, plan §4.1). Counts/gap list are taken verbatim
-// from coverage_get so UI numbers match the API.
-export function coverageDisplay(item?: CoverageItem): CoverageDisplay {
-  if (!item) {
-    return {
-      known: false, present: 0, missing: 0, expected: 0, gaps: [],
-      segments: [{ kind: 'unknown', flex: 1 }],
-      summary: 'Bestand unbekannt · keine Antwort', gapsText: '',
-    };
-  }
-  if (!item.denominatorOk) {
-    return {
-      known: false, present: 0, missing: 0, expected: 0, gaps: [],
-      segments: [{ kind: 'unknown', flex: 1 }],
-      summary: `${item.observedSlots ?? 0} gespeicherte Minuten · Bestand unbekannt · ${item.reason ?? 'Verfügbarkeit offen'}`,
-      gapsText: '',
-    };
-  }
-  const expected = item.expectedSlots ?? 0;
-  const present = item.observedSlots ?? 0;
-  const missing = Math.max(0, expected - present);
-  const gaps = [...(item.gaps ?? [])].sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
-  const segments = buildSegments(item, expected, present, missing, gaps);
-  const summary = expected === 0 && gaps.length === 0
-    ? 'Vorhanden: 0 Slots · Fehlt: 0 Slots · keine erwarteten Slots im Fenster'
-    : `Vorhanden: ${present} Slots · Fehlt: ${missing} Slots · ${gaps.length} Lücke(n)`;
-  return {
-    known: true, present, missing, expected, gaps, segments, summary,
-    gapsText: gaps.length > 0 ? formatGaps(gaps) : '',
-  };
-}
-
-// WHY grid-aligned segments: CheckSlots yields gridEnd = window.end and
-// gridStart = gridEnd - expectedSlots minutes (listing truncates the
-// start). That reconstructs gap positions without inventing a listing
-// epoch; inconsistent data falls back to count-proportional segments.
-function buildSegments(
-  item: CoverageItem, expected: number, present: number, missing: number, gaps: RangeParam[],
-): BarSegment[] {
-  const end = Date.parse(item.window?.end ?? '');
-  const minute = 60000;
-  if (Number.isFinite(end) && expected > 0) {
-    const gridStart = end - expected * minute;
-    const clip = gaps
-      .map((g) => ({ a: Math.max(Date.parse(g.start), gridStart), b: Math.min(Date.parse(g.end), end) }))
-      .filter((g) => Number.isFinite(g.a) && Number.isFinite(g.b) && g.b > g.a);
-    const gapMinutes = clip.reduce((n, g) => n + (g.b - g.a) / minute, 0);
-    if (Math.round(gapMinutes) === missing) {
-      const segs: BarSegment[] = [];
-      let cursor = gridStart;
-      for (const g of clip) {
-        if (g.a > cursor) segs.push({ kind: 'ok', flex: (g.a - cursor) / minute });
-        segs.push({ kind: 'gap', flex: (g.b - g.a) / minute });
-        cursor = g.b;
-      }
-      if (cursor < end) segs.push({ kind: 'ok', flex: (end - cursor) / minute });
-      if (segs.length > 0) return segs;
-    }
-  }
-  const segs: BarSegment[] = [];
-  if (present > 0) segs.push({ kind: 'ok', flex: present });
-  if (missing > 0) segs.push({ kind: 'gap', flex: missing });
-  if (segs.length === 0) segs.push({ kind: 'unknown', flex: 1 });
-  return segs;
-}
 
 export interface PresenceEntry {
   field: string;
@@ -273,4 +177,66 @@ export function aggregatePresence(rowsBySnapshot: QualityRow[][], fields: string
       text: `fehlt (${a.excluded} von ${a.valid + a.excluded}; missing=${a.missing}, null=${a.nulls})`,
     };
   });
+}
+
+// ── Karten-Abschnittszustände (Fixplan infokarte-unbekannt §1) ──────────
+// WHY pure Ableitung statt Komponenten-State: jede Karte-Aussage (laden /
+// Fehler / veraltet / leer / bereit) muss deterministisch aus den vier
+// Abfrage-Ergebnissen folgen; ein erratischer Abschnitt darf nie als
+// vollständige Belegung erscheinen ("Teilweise geprüft").
+export type SectionState = 'loading' | 'error' | 'stale' | 'empty' | 'ready';
+
+export interface SectionInput {
+  isPending: boolean;
+  isError: boolean;
+  hasData: boolean;
+  isEmpty: boolean;
+}
+
+export function sectionState(o: SectionInput): SectionState {
+  // WHY stale vor empty/ready: ein fehlgeschlagener Refresh hält alte
+  // Werte sichtbar, markiert sie aber als veraltet — Aktionen bleiben
+  // gesperrt, bis die Abfrage erneut bestätigt (Fixplan §1).
+  if (o.isError && o.hasData) return 'stale';
+  if (o.isPending && !o.hasData) return 'loading';
+  if (o.isError) return 'error';
+  if (o.isEmpty) return 'empty';
+  return 'ready';
+}
+
+export interface CheckedSummary { checked: string[]; missing: string[] }
+
+// summarizeSections: geprüft = ready oder erfolgreich leer beantwortet;
+// fehlt = loading/error/stale. WHY: nur so darf die Karte "vollständig
+// geprüft" behaupten; sonst steht "Teilweise geprüft" mit beiden Listen.
+export function summarizeSections(states: Record<string, SectionState>): CheckedSummary {
+  const checked: string[] = [];
+  const missing: string[] = [];
+  for (const [name, s] of Object.entries(states)) {
+    if (s === 'ready' || s === 'empty') checked.push(name);
+    else missing.push(name);
+  }
+  return { checked, missing };
+}
+
+// outsideWindowBounds liefert die UTC-Grenzen vorhandener Stände, die
+// alle außerhalb des Fensters liegen (Fixplan §1). undefined, wenn kein
+// Stand existiert oder einer das Fenster schneidet.
+export function outsideWindowBounds(
+  snapshots: SnapshotInfo[], startIso: string, endIso: string,
+): { start: string; end: string } | undefined {
+  const start = Date.parse(startIso);
+  const end = Date.parse(endIso);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return undefined;
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const s of snapshots) {
+    const b = snapshotBounds(s);
+    if (!b) continue;
+    if (b[1] > start && b[0] < end) return undefined;
+    lo = Math.min(lo, b[0]);
+    hi = Math.max(hi, b[1]);
+  }
+  if (!Number.isFinite(lo)) return undefined;
+  return { start: new Date(lo).toISOString(), end: new Date(hi).toISOString() };
 }

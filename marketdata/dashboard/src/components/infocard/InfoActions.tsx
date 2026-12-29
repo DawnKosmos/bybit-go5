@@ -14,6 +14,10 @@ export interface InfoActionsProps {
   seriesId: string;
   capabilityId: string;
   mappingReason?: string;
+  // WHY staleReason (Fixplan §1): fehlgeschlagener Refresh zeigt alte
+  // Werte als veraltet — alle Aktionen bleiben gesperrt, bis eine
+  // Abfrage die Werte erneut bestätigt.
+  staleReason?: string;
   range: RangeParam;
   snapChoice: string;
   resolved: ResolvedStand;
@@ -35,7 +39,8 @@ const BUDGET = { maxRequests: 100, maxBytes: 536870912 };
 // parquet; new-csv/ml-parquet stay selectable); 3) "Herunterladen" is
 // the optional last step for the already-stored artifact only.
 export function InfoActions(props: InfoActionsProps) {
-  const { cfg, seriesId, capabilityId, mappingReason, range, snapChoice, resolved, coverage, catalog, refreshQueries } = props;
+  const { cfg, seriesId, capabilityId, mappingReason, staleReason, range, snapChoice, resolved, coverage, catalog, refreshQueries } = props;
+  const effectiveMapping = mappingReason ?? staleReason;
   // WHY parquet default: bars live in the Parquet catalog as primary
   // storage (Snappy-columnar, exact decimals); CSV stays selectable as
   // a basic exchange format and ml-parquet is the ML-dataset profile.
@@ -96,9 +101,9 @@ export function InfoActions(props: InfoActionsProps) {
   const rangeValid = rangeIsValid(range);
   const nums = coverageNumbers(coverage);
   const unconfirmed = Boolean(coverage && !nums.known);
-  const fetchGateReason = gateFetch({ mappingReason, rangeValid, coverage, nums, allowUnconfirmed: true });
+  const fetchGateReason = gateFetch({ mappingReason: effectiveMapping, rangeValid, coverage, nums, allowUnconfirmed: true });
   const previewGateReason = gatePreview({
-    mappingReason, rangeValid, catalogCount: catalog.length, selectedCount: orderedSelected.length, resolved,
+    mappingReason: effectiveMapping, rangeValid, catalogCount: catalog.length, selectedCount: orderedSelected.length, resolved,
   });
 
   const activePlan = plan && plan.baseSig === baseSig ? plan.plan : null;
@@ -106,7 +111,7 @@ export function InfoActions(props: InfoActionsProps) {
   const activePreview = previewState && previewState.standSig === standSig ? previewState.p : null;
   const previewStale = previewState !== null && previewState.standSig !== standSig;
   const exportGateReason = gateExport({
-    mappingReason, rangeValid, preview: activePreview ?? undefined, previewStale, nums,
+    mappingReason: effectiveMapping, rangeValid, preview: activePreview ?? undefined, previewStale, nums,
   });
 
   const runPlan = async () => {

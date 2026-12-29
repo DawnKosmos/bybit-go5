@@ -7,13 +7,18 @@ import { SkeletonLine } from './Skeleton';
 // from quality_get per resolved snapshot. No proof renders as
 // "unbekannt" instead of inventing a reason.
 export function FieldPresence({
-  fields, presence, hasData, loading, error,
+  fields, presence, hasData, loading, error, sourceLabel, noRows,
 }: {
   fields: FieldInfo[];
   presence: PresenceEntry[];
   hasData: boolean;
   loading: boolean;
   error?: string;
+  // WHY sourceLabel/noRows (Fixplan §1): Feldkatalog-leer nennt die
+  // Quelle statt einer generischen Meldung; "Messung ohne Zeilen" steht
+  // genau einmal für den Abschnitt, nicht je Feld.
+  sourceLabel?: string;
+  noRows?: boolean;
 }) {
   return (
     <div style={{ display: 'grid', gap: 4 }}>
@@ -29,6 +34,14 @@ export function FieldPresence({
       )}
       {loading && <div className="md-label" role="status">Belegung wird geladen …</div>}
       {error && <div className="md-err" role="alert">Feld-Belegung: {error}</div>}
+      {/* WHY einmal je Abschnitt: ohne gewählten Stand keine Feldwerte
+          erfinden — die Felddefinitionen bleiben lesbar (Fixplan §1). */}
+      {!loading && !error && !hasData && fields.length > 0 && (
+        <div className="md-warn" role="status">Noch keine Daten gespeichert — Belegung unbekannt.</div>
+      )}
+      {!loading && !error && noRows && (
+        <div className="md-warn" role="status">Keine auswertbaren Zeilen im gewählten Stand.</div>
+      )}
       <div style={{ display: 'grid', gap: 2 }}>
         {fields.map((f) => {
           const name = fieldLogicalName(f.fieldId);
@@ -41,12 +54,15 @@ export function FieldPresence({
               <span className="md-label" style={{ textTransform: 'none' }}>
                 {f.unit} · {f.status} · {f.path}
               </span>
-              <span className={tone}>Belegung: {p?.text ?? (!loading && !error && !hasData ? 'Noch keine gespeicherten Kerzen im Zeitraum' : 'Nicht geprüft')}</span>
+              {/* WHY fallback 'unbekannt': der Abschnitts-Hinweis oben sagt
+                  bereits "Noch keine Daten gespeichert" einmal (Fixplan §1);
+                  je Feld steht nur der Zustand, kein wiederholter Satz. */}
+              <span className={tone}>Belegung: {p?.text ?? 'unbekannt'}</span>
             </div>
           );
         })}
         {fields.length === 0 && !loading && !error && (
-          <div className="md-warn">Keine Felddefinitionen erhalten — Belegung unbekannt.</div>
+          <div className="md-warn">Quelle meldet keine Felddefinitionen{sourceLabel ? ` (${sourceLabel})` : ''} — Belegung unbekannt.</div>
         )}
       </div>
     </div>

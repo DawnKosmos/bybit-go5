@@ -7,11 +7,13 @@ import { ContextHelp } from '../ContextHelp';
 import { FieldPresence } from './FieldPresence';
 import { InfoActions } from './InfoActions';
 import { StockBar } from './StockBar';
+import { SectionStatus, buildSectionRows } from './SectionStatus';
 import { errLabel } from './file';
 import {
-  aggregatePresence, fieldLogicalName, formatUtc, resolveSnapshots,
+  aggregatePresence, fieldLogicalName, outsideWindowBounds, resolveSnapshots,
   type CoverageItem, type FieldInfo, type QualityRow, type SnapshotInfo,
 } from './model';
+import { formatUtc } from './coverage';
 
 const assetNames: Readonly<Record<string, string>> = {
   ADA: 'Cardano', BTC: 'Bitcoin', ETH: 'Ether', SOL: 'Solana', USDC: 'USD Coin', USDT: 'Tether',
@@ -108,6 +110,30 @@ export function InfoCard({ cfg, sel, patch, instrument, capabilityId, onClose }:
   const refreshQueries = () => {
     void qc.invalidateQueries({ queryKey: ['infocard', cfg.actorId] });
   };
+
+  // WHY Abschnittszustände (Fixplan §1): jede Abfrage zeigt ihren eigenen
+  // Zustand (laden/Fehler/veraltet/leer/bereit); ein stale-Abschnitt
+  // sperrt die Aktionen, bis die Abfrage die Werte erneut bestätigt.
+  // Ableitung selbst: buildSectionRows in SectionStatus.tsx (§1-Modulgrenze).
+  const sectionRows = buildSectionRows({
+    snapshots, snapshotsEmpty: snapshots.isSuccess && snapItems.length === 0,
+    cov, coverageEmpty: cov.isSuccess && !cov.data?.items[0],
+    fields, fieldsEmpty: fields.isSuccess && catalog.length === 0,
+    qualityPending: qPending, qualityError: qError ?? null,
+    qualityHasData: quality.some((q) => q.data !== undefined),
+    qualityEmpty: resolved.ids.length === 0 || fieldNames.length === 0,
+    qualityRefetch: () => { for (const q of quality) void q.refetch(); },
+  });
+  const staleReason = sectionRows.some((s) => s.state === 'stale')
+    ? 'Anzeige ist veraltet (Abfrage fehlgeschlagen) — erst die betroffene Abfrage erneut versuchen.'
+    : undefined;
+  // WHY noRows: gültige Antwort ohne eine einzige gezählte Zeile ist
+  // "Keine auswertbaren Zeilen", kein "unbekannt" je Feld (Fixplan §1/§2).
+  const noRows = resolved.ids.length > 0 && !qPending && !qError
+    && qualityRows.every((rows) => rows.every((r) => r.validCount === 0 && r.excludedCount === 0));
+  const outsideBounds = snapshots.isSuccess && snapItems.length > 0 && resolved.ids.length === 0 && resolved.mode === 'latest'
+    ? outsideWindowBounds(snapItems, range.start, range.end)
+    : undefined;
   // WHY explicit capability gate: instruments_list is spot-only (bybit);
   // any other capability has no series mapping, so both actions stay
   // locked with the visible reason (plan §4.1, §10).
@@ -205,8 +231,20 @@ export function InfoCard({ cfg, sel, patch, instrument, capabilityId, onClose }:
         )}
       </div>
 
-      {snapshots.error && <div className="md-err" role="alert">Stände: {errLabel(snapshots.error)}</div>}
+      <SectionStatus sections={sectionRows} />
       {resolved.note && <div className="md-warn" role="status">{resolved.note}</div>}
+      {/* WHY einmal "Noch keine Daten gespeichert": leere, erfolgreiche
+          Antwort gesondert behandeln (Fixplan §1) — die passende Aktion
+          ist der Abruf unten, Felddefinitionen bleiben lesbar. */}
+      {snapshots.isSuccess && snapItems.length === 0 && (
+        <div className="md-warn" role="status">Noch keine Daten gespeichert — mit „Fehlende Daten laden“ unten abrufen.</div>
+      )}
+      {outsideBounds && (
+        <div className="md-warn" role="status">
+          Gespeicherte Stände: {formatUtc(outsideBounds.start)} – {formatUtc(outsideBounds.end)}.
+          Zeitraum anpassen, um sie zu sehen.
+        </div>
+      )}
       {snapItems.length > 1 && (
         <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
           <span className="md-label">Datenstand wählen</span>
@@ -240,6 +278,8 @@ export function InfoCard({ cfg, sel, patch, instrument, capabilityId, onClose }:
         hasData={resolved.ids.length > 0}
         loading={fields.isPending || snapshots.isPending || qPending}
         error={fields.error ? errLabel(fields.error) : qError ? errLabel(qError) : undefined}
+        sourceLabel={capabilityId || undefined}
+        noRows={noRows}
       />
 
       <InfoActions
@@ -247,6 +287,7 @@ export function InfoCard({ cfg, sel, patch, instrument, capabilityId, onClose }:
         seriesId={seriesId}
         capabilityId={capabilityId}
         mappingReason={mappingReason}
+        staleReason={staleReason}
         range={range}
         snapChoice={snapChoice}
         resolved={resolved}

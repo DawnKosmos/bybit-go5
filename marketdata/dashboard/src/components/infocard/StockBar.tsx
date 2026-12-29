@@ -1,5 +1,6 @@
 import { ContextHelp } from '../ContextHelp';
-import { coverageDisplay, type CoverageItem } from './model';
+import { type CoverageItem } from './model';
+import { coverageDisplay } from './coverage';
 import { SkeletonLine } from './Skeleton';
 
 // Bestand bar per plan §4/§4.1: green = confirmed present slots, red =
