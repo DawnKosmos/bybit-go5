@@ -12,10 +12,15 @@ interface Inst { items: InstrumentRow[] }
 // closes the card and sets seriesId as before; only one card is open at
 // any time and the header carries only the provider.
 export function SourcesView({ cfg, sel, patch }: ViewProps) {
-  const caps = useOp<Caps>(cfg, sel, 'capabilities_list', {});
+  // WHY stable list keys: a selection patch (open card, snapshot resolve,
+  // date change) must not refetch the live provider list (see queryKeys.ts);
+  // 60s staleTime avoids repeating the live instruments call on quick
+  // view remounts while capability changes still key and refetch normally.
+  const opts = { stable: true, staleTime: 60_000 };
+  const caps = useOp<Caps>(cfg, sel, 'capabilities_list', {}, true, opts);
   const inst = useOp<Inst>(cfg, sel, 'instruments_list', {
     capabilityId: sel.capabilityId, discoveryVersion: 'local',
-  }, Boolean(sel.capabilityId));
+  }, Boolean(sel.capabilityId), opts);
   const [search, setSearch] = useState('');
   const [openId, setOpenId] = useState('');
   // WHY reset on capability change: an open card belongs to the old

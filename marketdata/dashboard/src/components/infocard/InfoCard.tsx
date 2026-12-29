@@ -43,9 +43,12 @@ export function InfoCard({ cfg, sel, patch, instrument, capabilityId, onClose }:
       seriesIds: [seriesId], discoveryVersion: 'local', range,
     }, signal),
   });
+  // WHY 5min staleTime: fields_list is a static provider catalog; explicit
+  // refreshQueries() invalidations after load still refetch it immediately,
+  // but reopening a card no longer waits on the catalog call.
   const fields = useQuery({
     queryKey: ['infocard', cfg.actorId, 'fields_list', capabilityId],
-    staleTime: 0,
+    staleTime: 300_000,
     queryFn: ({ signal }) => call<{ items: FieldInfo[] }>(cfg, 'fields_list', {
       capabilityId, discoveryVersion: 'local',
     }, signal),

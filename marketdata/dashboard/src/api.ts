@@ -94,9 +94,3 @@ export async function call<T>(
   return body.result as T;
 }
 
-export function queryKey(cfg: DashboardConfig, s: Selection, op: string, extra: unknown[] = []): readonly unknown[] {
-  // WHY: any selection change yields a new key so TanStack Query never
-  // reuses stale results from a different parent/axis/raster/recipe.
-  return [cfg.actorId, s.snapshotId, s.seriesId, s.capabilityId, s.rangeStart, s.rangeEnd,
-    s.timeAxis, s.raster, s.recipeVersion, op, ...extra] as const;
-}

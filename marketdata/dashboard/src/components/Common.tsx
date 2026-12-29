@@ -1,22 +1,29 @@
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ApiError, call, queryKey, type DashboardConfig, type Selection } from '../api';
+import { ApiError, call, type DashboardConfig, type Selection } from '../api';
+import { listQueryKey, queryKey } from '../queryKeys';
 
 // WHY abort on key change: 05 requires discarding late responses after
 // parent/selection changes; AbortSignal cancels the in-flight fetch.
+// WHY opts.stable: list ops (instruments/capabilities) opt out of the
+// selection key so selection patches never refetch the live provider list;
+// all other ops keep the full selection key (stale-response rule).
 export function useOp<T>(
   cfg: DashboardConfig,
   sel: Selection,
   op: string,
   params: Record<string, unknown>,
   enabled = true,
+  opts?: { stable?: boolean; staleTime?: number },
 ): UseQueryResult<T, Error> {
-  const key = queryKey(cfg, sel, op, [params]);
+  const key = opts?.stable
+    ? listQueryKey(cfg, op, params)
+    : queryKey(cfg, sel, op, [params]);
   return useQuery<T, Error>({
     queryKey: key,
     enabled,
-    staleTime: 2000,
+    staleTime: opts?.staleTime ?? 2000,
     queryFn: ({ signal }) => call<T>(cfg, op, params, signal),
   });
 }
