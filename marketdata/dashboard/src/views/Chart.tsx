@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { StateBox, useOp, UtcRangePicker } from '../components/Common';
 import { selectionParts } from '../api';
+import { ContextHelp } from '../components/ContextHelp';
 import type { ChartSeries, ViewProps } from './types';
 
 // Lazy: chart libraries load only when the Chart view is opened (05).
@@ -27,17 +28,33 @@ export function ChartView({ cfg, sel, patch }: ViewProps) {
     <div style={{ display: 'grid', gap: 12 }}>
       <UtcRangePicker start={sel.rangeStart} end={sel.rangeEnd}
         onChange={(rangeStart, rangeEnd) => patch({ rangeStart, rangeEnd })} />
-      <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-        <label className="md-label">Raster
-          <select aria-label="raster" value={sel.raster} onChange={(e) => patch({ raster: e.target.value })}>
-            <option value="PT1M">PT1M</option><option value="PT5M">PT5M</option><option value="PT1H">PT1H</option>
-          </select>
-        </label>
-        <label className="md-label">SMA
-          <input aria-label="sma-period" type="number" min={2} max={500} value={period}
-            onChange={(e) => setPeriod(Math.max(2, Math.min(500, Number(e.target.value) || 20)))} style={{ width: 64 }} />
-        </label>
-        <button className="md-btn" onClick={() => setShowHeatmap((v) => !v)}>Verteilungs-Heatmap</button>
+      <div className="md-chart-tools">
+        <div className="md-context-row">
+          <label className="md-label">Zeitraster{' '}
+            <select aria-label="raster" value={sel.raster} onChange={(e) => patch({ raster: e.target.value })}>
+              <option value="PT1M">1 Minute</option><option value="PT5M">5 Minuten</option><option value="PT1H">1 Stunde</option>
+            </select>
+          </label>
+          <ContextHelp topic="Zeitraster">Das Raster bestimmt, wie viel Zeit ein Datenpunkt im Chart umfasst.
+            Die SMA-Periode zählt Punkte in diesem Raster. Ein Rasterwechsel ändert deshalb den Zeitraum, über den die SMA mittelt.</ContextHelp>
+        </div>
+        <div className="md-context-row">
+          <strong>SMA</strong>
+          <ContextHelp topic="SMA · Einfacher gleitender Durchschnitt">Die SMA bildet den gleich gewichteten Durchschnitt der letzten Schlusskurse.
+            Sie glättet kurzfristige Ausschläge und folgt Kursänderungen mit Verzögerung.
+            Nach einer Lücke oder einem ungültigen Schlusskurs baut sich das Berechnungsfenster erneut auf.</ContextHelp>
+          <label className="md-label">Periode{' '}
+            <input aria-label="sma-period" type="number" min={2} max={500} step={1} value={period}
+              onChange={(e) => setPeriod(Math.max(2, Math.min(500, Math.trunc(Number(e.target.value)) || 20)))} style={{ width: 64 }} />
+          </label>
+          <ContextHelp topic="SMA-Periode">Anzahl aufeinanderfolgender, abgeschlossener Rasterpunkte, die in den Durchschnitt eingehen.
+            Möglich sind 2 bis 500. Beispiel: 20 Punkte im 5-Minuten-Raster entsprechen 100 Minuten.
+            Kleinere Werte reagieren schneller, größere glätten stärker.</ContextHelp>
+        </div>
+        <div className="md-context-row">
+          <button className="md-btn" onClick={() => setShowHeatmap((v) => !v)}>Verteilungs-Heatmap</button>
+          <ContextHelp topic="Verteilungs-Heatmap">Zeigt das Volumen je angezeigtem Chartpunkt als Farbzelle. Die Ansicht umfasst bis zu 200 Punkte in Chartreihenfolge.</ContextHelp>
+        </div>
       </div>
       <StateBox query={q} empty={!q.data?.series.length} />
       {q.data?.series[0] && (

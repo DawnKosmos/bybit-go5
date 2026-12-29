@@ -93,3 +93,56 @@ body { font: 13px/1.45 ui-sans-serif, system-ui, -apple-system, sans-serif; }
 }
 @media (max-width: 1280px) { .md-desktop-inspector { display: none; } }
 @media (min-width: 1281px) { .md-top { grid-column: 2 / 4; } }
+
+.md-context-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.md-help {
+  position: relative;
+  display: inline-flex;
+  vertical-align: middle;
+}
+.md-help-trigger {
+  anchor-name: var(--help-anchor);
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--active);
+  cursor: pointer;
+  font: 600 12px/1 system-ui, sans-serif;
+}
+.md-help-trigger:hover, .md-help-trigger:focus-visible {
+  border-color: var(--active);
+}
+.md-help-panel {
+  position: fixed;
+  position-anchor: var(--help-anchor);
+  position-area: block-end span-inline-end;
+  position-try-fallbacks: flip-inline, flip-block, flip-block flip-inline;
+  inset: auto;
+  margin: 0;
+  width: min(320px, calc(100vw - 24px));
+  max-height: min(240px, 70dvh);
+  overflow: auto;
+  box-sizing: border-box;
+  padding: 12px 14px;
+  color: var(--text);
+  background: var(--surface-2);
+  border: 1px solid var(--active);
+  border-radius: 6px;
+  box-shadow: 0 8px 24px #0005;
+  white-space: normal;
+  text-transform: none;
+  text-align: left;
+  font: 13px/1.5 system-ui, sans-serif;
+}
+.md-help-panel strong { display: block; margin-bottom: 4px; }
+.md-chart-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; }

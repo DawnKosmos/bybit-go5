@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { call, type DashboardConfig, type Selection } from '../../api';
 import type { InstrumentRow } from '../../views/types';
 import { UtcRangePicker } from '../Common';
+import { ContextHelp } from '../ContextHelp';
 import { FieldPresence } from './FieldPresence';
 import { InfoActions } from './InfoActions';
 import { StockBar } from './StockBar';
@@ -158,22 +159,50 @@ export function InfoCard({ cfg, sel, patch, instrument, capabilityId, onClose }:
         </div>
       </div>
 
-      <div style={{ display: 'grid', gap: 4 }}>
-        <strong>{marketType === 'crypto-spot' ? 'Krypto-Spotmarkt · Bybit' : marketType === 'forex-spot' ? 'Devisen-Kassamarkt' : 'Marktart nicht angegeben'}</strong>
+      <div style={{ display: 'grid', gap: 5 }}>
+        <div className="md-context-row">
+          <strong>{marketType === 'crypto-spot' ? 'Krypto-Spotmarkt · Bybit' : marketType === 'forex-spot' ? 'Devisen-Kassamarkt' : 'Marktart nicht angegeben'}</strong>
+          {marketType === 'crypto-spot' && (
+            <ContextHelp topic="Krypto-Spotmarkt">Der Basiswert wird direkt gegen die Kurswährung gehandelt.
+              Preis und Liquidität können sich je nach Handelsplatz unterscheiden. Dieses Instrument bezieht sich auf Bybit.</ContextHelp>
+          )}
+          {marketType === 'forex-spot' && (
+            <ContextHelp topic="Devisen-Kassamarkt">Hier wird eine Währung gegen eine andere gehandelt.
+              Die Geschäfte verteilen sich auf Banken, Broker und Handelsplätze. Kurse und Spreads können zwischen Anbietern abweichen.</ContextHelp>
+          )}
+        </div>
         {baseAsset && quoteAsset && (
           <span>{assetLabel(baseAsset)} ist der gehandelte Basiswert. Der Kurs gibt an, wie viel {assetLabel(quoteAsset)} eine Einheit {baseAsset} kostet.</span>
         )}
         {marketType === 'crypto-spot' && (
-          <span>Spot ist direkter Handel mit dem Basiswert. Eine 1-Minuten-Kerze fasst Startkurs, Höchstkurs, Tiefstkurs und Schlusskurs auf Bybit zusammen.
-            {baseAsset && quoteAsset && ` Volumen zählt die auf Bybit gehandelte Menge in ${baseAsset}. Umsatz misst ihren Gegenwert in ${quoteAsset}.`}
-          </span>
+          <div className="md-context-row">
+            <span>Volumen und Umsatz gelten für Bybit</span>
+            <ContextHelp topic="Volumen und Umsatz am Handelsplatz">Das Volumen erfasst die auf Bybit gehandelte Menge{baseAsset ? ` in ${baseAsset}` : ''}.
+              Der Umsatz drückt den Gegenwert{quoteAsset ? ` in ${quoteAsset}` : ' in der Kurswährung'} aus.
+              Für Vergleiche mit anderen Quellen ist wichtig, welche Handelsplätze deren Zahlen abdecken.</ContextHelp>
+          </div>
         )}
         {marketType === 'forex-spot' && (
-          <span>Der Devisen-Kassamarkt ist dezentral. Es gibt kein laufend erfasstes Gesamtvolumen über alle Handelsplätze.
-            Tick-Volumen zählt Preisaktualisierungen im jeweiligen Feed. Einzelne Handelsplätze können ihr eigenes Handelsvolumen melden.</span>
+          <div className="md-context-row">
+            <span>Kein zentrales Gesamtvolumen</span>
+            <ContextHelp topic="Volumen im Forex-Kassamarkt">Aufgrund des dezentralen Handels gibt es kein laufend erfasstes Gesamtvolumen aller Handelsplätze.
+              Tick-Volumen zählt Preisaktualisierungen im jeweiligen Feed. Meldet eine Quelle Handelsvolumen, gilt es für ihren erfassten Markt.</ContextHelp>
+          </div>
         )}
-        {priceTick && <span>Kleinster Preisschritt: {priceTick} {quoteAsset}</span>}
-        {minOrderAmount && <span>Mindestwert einer Order: {minOrderAmount} {quoteAsset}</span>}
+        {priceTick && (
+          <div className="md-context-row">
+            <span>Kleinster Preisschritt · {priceTick} {quoteAsset}</span>
+            <ContextHelp topic="Kleinster Preisschritt">Bybit akzeptiert Orderpreise in Schritten dieser Größe.
+              Das gibt vor, wie fein sich ein Limitpreis für dieses Instrument setzen lässt.</ContextHelp>
+          </div>
+        )}
+        {minOrderAmount && (
+          <div className="md-context-row">
+            <span>Mindestwert einer Order · {minOrderAmount} {quoteAsset}</span>
+            <ContextHelp topic="Mindestwert einer Order">Eine Order muss auf Bybit den angezeigten Gegenwert erreichen.
+              Der Gegenwert ergibt sich aus dem Preis je Einheit multipliziert mit der Menge.</ContextHelp>
+          </div>
+        )}
       </div>
 
       {snapshots.error && <div className="md-err" role="alert">Stände: {errLabel(snapshots.error)}</div>}

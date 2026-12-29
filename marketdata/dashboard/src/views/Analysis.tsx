@@ -1,9 +1,25 @@
 import { useState } from 'react';
 import { DataTable, StateBox, useOp, UtcRangePicker } from '../components/Common';
+import { ContextHelp } from '../components/ContextHelp';
 import { selectionParts, call } from '../api';
 import type { QualityRow, ViewProps } from './types';
 
 interface QualData { rows: QualityRow[] }
+
+const metricHelp: Readonly<Record<string, { label: string; text: string }>> = {
+  'slot-coverage': {
+    label: 'Abdeckung',
+    text: 'Anteil der erwarteten Zeitpunkte, für die eine Beobachtung vorliegt. Wenn die erwartete Anzahl nicht belegbar ist, bleibt der Anteil offen.',
+  },
+  'field-missing': {
+    label: 'Fehlende Feldwerte',
+    text: 'Anteil der Datensätze, in denen das ausgewertete Feld fehlt oder leer übermittelt wurde. Eine eingetragene Null ist ein vorhandener Wert.',
+  },
+  'price-p50': {
+    label: 'Preis-p50',
+    text: '50. Perzentil der vorhandenen Schlusskurse im gewählten Zeitraum. Dazu werden die Werte sortiert und der Rang bei 50 Prozent aufgerundet. Bei gerader Anzahl verwendet die Berechnung den unteren mittleren Wert.',
+  },
+};
 
 // Analyse und Metadaten (05): metric definition beside value,
 // compare two series, save recipe and small aggregate export.
@@ -34,10 +50,14 @@ export function AnalysisView({ cfg, sel, patch }: ViewProps) {
       <UtcRangePicker start={sel.rangeStart} end={sel.rangeEnd}
         onChange={(rangeStart, rangeEnd) => patch({ rangeStart, rangeEnd })} />
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-        <label><input type="checkbox" checked={metrics.includes('slot-coverage')} onChange={(e) =>
-          setMetrics(e.target.checked ? [...metrics, 'slot-coverage'] : metrics.filter((m) => m !== 'slot-coverage'))} /> Abdeckung</label>
-        <label><input type="checkbox" checked={metrics.includes('price-p50')} onChange={(e) =>
-          setMetrics(e.target.checked ? [...metrics, 'price-p50'] : metrics.filter((m) => m !== 'price-p50'))} /> Preis-p50</label>
+        {(['slot-coverage', 'price-p50'] as const).map((id) => {
+          const help = metricHelp[id]!;
+          return <div key={id} className="md-context-row">
+            <label><input type="checkbox" checked={metrics.includes(id)} onChange={(e) =>
+              setMetrics(e.target.checked ? [...metrics, id] : metrics.filter((metric) => metric !== id))} /> {help.label}</label>
+            <ContextHelp topic={help.label}>{help.text}</ContextHelp>
+          </div>;
+        })}
         <label><input type="checkbox" checked={compare} onChange={(e) => setCompare(e.target.checked)} /> Vergleich A/B</label>
         <button className="md-btn" onClick={saveRecipe}>Rezept speichern</button>
         {msg && <span className="md-warn">{msg}</span>}
@@ -45,7 +65,13 @@ export function AnalysisView({ cfg, sel, patch }: ViewProps) {
       <StateBox query={q} empty={!q.data?.rows.length} />
       <DataTable<QualityRow> rows={q.data?.rows ?? []} columns={[
         { key: 'series', header: 'Serie', render: (r) => r.seriesId },
-        { key: 'metric', header: 'Metrik', render: (r) => <span title={`Version ${r.metricVersion}`}>{r.metricId}</span> },
+        { key: 'metric', header: 'Metrik', render: (r) => {
+          const help = Object.hasOwn(metricHelp, r.metricId) ? metricHelp[r.metricId] : undefined;
+          return <span className="md-context-row">
+            <span title={`Version ${r.metricVersion}`}>{help?.label ?? r.metricId}</span>
+            {help && <ContextHelp topic={help.label}>{help.text}</ContextHelp>}
+          </span>;
+        } },
         { key: 'value', header: 'Wert', render: (r) => r.value ?? 'null' },
         { key: 'unit', header: 'Einheit', render: (r) => r.unit },
         { key: 'reason', header: 'Grund', render: (r) => r.reason ?? '—', width: 260 },

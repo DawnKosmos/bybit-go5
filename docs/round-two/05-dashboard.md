@@ -43,3 +43,33 @@ Start und exklusives Ende über UTC-Kalender mit numerischen, begrenzten Stunden
 Löschvorschau und Status in UI; eigentliche unabhängige Betreiberfreigabe ausschließlich gemäß 03 über separaten lokalen Kontrollkanal. Ohne getrennte OS-Identität Löschaktion gesperrt und klar begründet. Tests beliebiger nicht voreingestellter UTC-Zeitraum, DST-Wechseltag, Monatsende, unterschiedliche Instrumenthistorien, Teilsegment, ungültiges Raster und stale Vorschau.
 
 Messbericht A8 verwendet die oben definierte Million Bars und 10.000 Katalogeinträge tatsächlich, keine verkleinerte Ersatzfixture. Maschinen-/Browserkonfiguration, Buildhash, Rohmesswerte, p95-Methode (Nearest Rank), Kaltstart sowie Warmmessungen dokumentieren. Zielverfehlung blockiert Leistungsabnahme bis Profiling und ausdrücklicher Entscheidung, Schwellen nicht eigenmächtig senken. Dependency-Gate aus 01 vor Frontendimplementierung.
+
+## Kontextbezogene Fachhilfe
+
+Bei Änderungen an einer Dashboard-Ansicht prüfen, ob angezeigte Märkte,
+Handelsbesonderheiten, Indikatoren und deren Parameter bereits eine passende
+Erklärung haben. Fehlende Erklärungen in der jeweils bearbeiteten Ansicht
+ergänzen. Erklärungen gehören direkt an den Wert, Namen oder Regler, auf
+den sie sich beziehen. Kurze Besonderheiten bleiben sichtbar. Ausführliche
+Erklärungen stehen hinter einem kleinen Fragezeichen und sind per Hover,
+Tastaturfokus und Tippen erreichbar. OHLC- und Kerzen-Grundlagen sind
+vorausgesetzt. Inhalte ohne sichtbares Gegenstück werden nicht vorab erklärt.
+
+- **Märkte und Instrumente.** Marktart, Preis- und Mengeneinheiten, Handelsplatz,
+  Handelsbedingungen und Datenbesonderheiten anhand der Originalquelle prüfen.
+  Bei instrumentabhängigen Werten die Provider-Metadaten verwenden und
+  fehlende Angaben als solche ausweisen. Bei Volumen und ähnlichen Werten
+  die Reichweite der Quelle kenntlich machen.
+- **Indikatoren und Parameter.** Zweck, Eingabedaten, Einheit, zulässigen Bereich,
+  Wirkung einer Änderung und relevante Voraussetzungen erklären. Angaben gegen
+  die tatsächlich eingesetzte, versionierte Berechnung samt Validierung prüfen.
+  Bei einem gerasterten Zeitfenster die Zahl der Perioden vom Zeitumfang
+  unterscheiden. Datenlücken und Aufwärmphase erläutern, wenn sie die
+  Anzeige beeinflussen.
+- **Quellenprüfung.** Bei jeder Einführung oder Überarbeitung Originalquellen
+  prüfen und den Bezug festhalten. Für Bybit-Spot sind das insbesondere die
+  [Instrument-Metadaten](https://bybit-exchange.github.io/docs/v5/market/instrument)
+  und die [Kline-Felddefinitionen](https://bybit-exchange.github.io/docs/v5/market/kline).
+  Für die SMA im Dashboard gilt die [implementierte SMA-Version](../../marketdata/compute/sma.go), für Analysemetriken die [Metrikberechnung](../../marketdata/compute/quality.go).
+  Für den Devisen-Kassamarkt ist die [BIS-Primäranalyse zur Marktstruktur](https://www.bis.org/publications/qr-202512/fx-trade-execution-landscape-through-prism-2025-bis-triennial-survey)
+  die Referenz für die dezentrale Erfassung von Volumen.
