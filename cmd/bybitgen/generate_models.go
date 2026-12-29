@@ -26,12 +26,16 @@ func writeModelsFile(modelsDir, folder string, eps []Endpoint) error {
 		return toExported(n)
 	}
 	// isIndexedList returns true if docs describe an array element by indexed columns
-	// such as "list[0]: ...", implying the actual payload is [][], not []object.
+	// such as "list[0]: ..." or "b[0]"/"b[1]" (orderbook rows), implying the actual
+	// payload is [][], not []object. WHY the general [n] match (task 09): the old
+	// list-only check generated []struct{B0,B1 `json:"b[0]"`} for orderbooks, which
+	// cannot decode the documented [["price","size"],...] payload at all —
+	// documented data was silently lost at decoding time.
 	isIndexedList := func(params []Param) bool {
 		for _, p := range params {
 			n := strings.TrimSpace(p.Name)
 			ln := strings.ToLower(n)
-			if strings.HasPrefix(ln, "list[") || strings.Contains(n, "]:") {
+			if strings.HasPrefix(ln, "list[") || strings.Contains(n, "]:") || hasIndexSuffix(n) {
 				return true
 			}
 		}
@@ -85,7 +89,7 @@ func writeModelsFile(modelsDir, folder string, eps []Endpoint) error {
 			}
 		}
 	}
-	
+
 	// writeCategoryNested writes nested fields for category-specific responses
 	var writeCategoryNested func(b *strings.Builder, catResp CategoryResponse, nestedKey string, params []Param, indent string)
 	writeCategoryNested = func(b *strings.Builder, catResp CategoryResponse, nestedKey string, params []Param, indent string) {
@@ -134,7 +138,7 @@ func writeModelsFile(modelsDir, folder string, eps []Endpoint) error {
 			}
 		}
 	}
-	
+
 	for _, ep := range eps {
 		b.WriteString(fmt.Sprintf("// %s %s\n", ep.Method, ep.Path))
 		b.WriteString(fmt.Sprintf("type %sRequest struct {\n", ep.Name))
@@ -158,21 +162,23 @@ func writeModelsFile(modelsDir, folder string, eps []Endpoint) error {
 			}
 		}
 		b.WriteString("}\n\n")
-		
+
 		// Generate category-specific response types if this endpoint has category-dependent responses
 		if ep.HasCategoryParam && len(ep.CategoryResponses) > 0 {
 			// Generate category-specific response structs
-			for category, catResp := range ep.CategoryResponses {
+			// WHY sortedCategories: deterministic output across runs (09).
+			for _, category := range sortedCategories(ep.CategoryResponses) {
+				catResp := ep.CategoryResponses[category]
 				categoryName := strings.Title(category)
 				if category == "linear" {
 					categoryName = "Linear"
 				} else if category == "inverse" {
 					categoryName = "Inverse"
 				}
-				
+
 				b.WriteString(fmt.Sprintf("// %s response for category: %s\n", ep.Name, category))
 				b.WriteString(fmt.Sprintf("type %s%sResponse struct {\n", ep.Name, categoryName))
-				
+
 				for _, rp := range catResp.RespTop {
 					field := toExported(rp.Name)
 					// Determine Go type for response field
@@ -214,7 +220,7 @@ func writeModelsFile(modelsDir, folder string, eps []Endpoint) error {
 				}
 				b.WriteString("}\n\n")
 			}
-			
+
 			// Generate a generic response struct that can hold any category
 			b.WriteString(fmt.Sprintf("// %s generic response (use category-specific types for type safety)\n", ep.Name))
 			b.WriteString(fmt.Sprintf("type %sResponse struct {\n", ep.Name))
@@ -320,22 +326,22 @@ func (r *ResponseBatch[T]) Return() (code int, msg string) {
 // respMapType maps response types from docs to Go types.
 // Arrays/objects are handled by the caller with anonymous structs; here we map scalar-like and fallback types.
 func respMapType(t string) string {
-    tt := strings.ToLower(strings.TrimSpace(t))
-    switch tt {
-    case "string", "text":
-        return "string"
-    case "integer", "int", "int32", "int64", "long", "timestamp(ms)", "timestamp":
-        return "int64"
-    case "boolean", "bool":
-        return "bool"
-    case "number", "float", "double", "decimal":
-        // keep as string to avoid precision/decimal issues from docs
-        return "string"
-    case "array":
-        return "[]string"
-    case "object":
-        return "string"
-    default:
-        return "string"
-    }
+	tt := strings.ToLower(strings.TrimSpace(t))
+	switch tt {
+	case "string", "text":
+		return "string"
+	case "integer", "int", "int32", "int64", "long", "timestamp(ms)", "timestamp":
+		return "int64"
+	case "boolean", "bool":
+		return "bool"
+	case "number", "float", "double", "decimal":
+		// keep as string to avoid precision/decimal issues from docs
+		return "string"
+	case "array":
+		return "[]string"
+	case "object":
+		return "string"
+	default:
+		return "string"
+	}
 }

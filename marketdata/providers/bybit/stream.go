@@ -14,9 +14,10 @@ import (
 
 // B1 stream contracts (02/06 B1, E7): a book with a sequence break is
 // invalid until a fresh snapshot resyncs it; trades replayed after a
-// reconnect deduplicate by execId. WHY wire parsing here: the generated
-// root WS model drops the orderbook update id "u", without which gaps
-// are invisible (documented alternative per 01).
+// reconnect deduplicate by execId. WHY wire parsing here: this layer
+// validates and reduces (sequence state, zero-size removals) at the
+// wire level. The root WS model now carries u/seq/cts too (task 09);
+// this local struct stays the single validated entry point.
 
 var (
 	ErrBookResyncRequired = errors.New("order book resync required")

@@ -1,6 +1,51 @@
 package main
 
-import "strings"
+import (
+	"sort"
+	"strings"
+)
+
+// sortedCategories returns category names in deterministic order.
+// WHY: ranging a Go map directly made two generator runs emit the
+// category blocks (e.g. orderbook instruments-info spot/linear) in
+// different orders — generated files churned without any source change
+// (task 09 reproducibility). Sorted order is the stable contract.
+// hasIndexSuffix reports whether name contains an "[<digits>]" segment
+// such as "b[0]", "a[1]" or "list[0].symbol" — the docs' way of
+// describing array elements by index (task 09).
+func hasIndexSuffix(name string) bool {
+	for {
+		i := strings.Index(name, "[")
+		if i < 0 {
+			return false
+		}
+		name = name[i+1:]
+		j := strings.Index(name, "]")
+		if j <= 0 {
+			return false
+		}
+		digits := true
+		for _, r := range name[:j] {
+			if r < '0' || r > '9' {
+				digits = false
+				break
+			}
+		}
+		if digits {
+			return true
+		}
+		name = name[j+1:]
+	}
+}
+
+func sortedCategories(m map[string]CategoryResponse) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
 
 // normalizeParamName trims and removes leading nesting markers.
 // Returns (name, nested) where nested is true if the row appears to describe a nested field.
@@ -27,19 +72,19 @@ func normalizeParamName(s string) (string, bool) {
 // normalizeRespName returns the cleaned parameter name and its nesting depth based on leading '>' markers.
 // depth: 0 = top-level, 1 = child ('> field'), 2 = grandchild ('>> field'), etc.
 func normalizeRespName(s string) (string, int) {
-    t := strings.TrimSpace(stripFormatting(s))
-    if t == "" {
-        return "", 0
-    }
-    depth := 0
-    for i := 0; i < len(t) && t[i] == '>'; i++ {
-        depth++
-    }
-    // trim leading '>' and whitespace after them
-    t = strings.TrimSpace(strings.TrimLeft(t, ">"))
-    // Remove trailing colon
-    t = strings.TrimSuffix(t, ":")
-    return t, depth
+	t := strings.TrimSpace(stripFormatting(s))
+	if t == "" {
+		return "", 0
+	}
+	depth := 0
+	for i := 0; i < len(t) && t[i] == '>'; i++ {
+		depth++
+	}
+	// trim leading '>' and whitespace after them
+	t = strings.TrimSpace(strings.TrimLeft(t, ">"))
+	// Remove trailing colon
+	t = strings.TrimSuffix(t, ":")
+	return t, depth
 }
 
 // parseTableRow splits a Markdown table row "| a | b | c |" into cells.
@@ -75,7 +120,7 @@ func parseHTMLTableRow(line string) []string {
 func stripFormatting(s string) string {
 	// remove backticks
 	s = strings.ReplaceAll(s, "`", "")
-	
+
 	// remove HTML anchor tags: <a href="...">text</a>
 	for {
 		start := strings.Index(s, "<a ")
@@ -91,7 +136,7 @@ func stripFormatting(s string) string {
 			break
 		}
 		tagEnd += start + 1
-		
+
 		// Find the closing tag
 		closeStart := strings.Index(s[tagEnd:], "</a>")
 		if closeStart == -1 {
@@ -99,12 +144,12 @@ func stripFormatting(s string) string {
 		}
 		closeStart += tagEnd
 		closeEnd := closeStart + 4
-		
+
 		// Extract the text content between the tags
 		content := s[tagEnd:closeStart]
 		s = s[:start] + content + s[closeEnd:]
 	}
-	
+
 	// remove markdown links: [text](...)
 	for {
 		start := strings.Index(s, "[")

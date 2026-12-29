@@ -16,6 +16,15 @@ type WsOrderbookV5 struct {
 		Symbol string      `json:"s"` // Symbol name
 		Bid    [][2]string `json:"b"` // Bids. The element is sorted by price in descending order
 		Ask    [][2]string `json:"a"` // Asks. The element is sorted by price in ascending order
+		// WHY U/Seq/Cts (task 09): the pinned docs (websocket/public/
+		// orderbook.mdx) document u (update ID), seq (cross sequence) and
+		// cts (matching-engine time) inside data; without them sequence
+		// gaps in the level-200/500 streams are invisible. The marketdata
+		// stream layer previously had to parse its own wire struct solely
+		// because this model dropped them.
+		U   int64 `json:"u"`   // Update ID
+		Seq int64 `json:"seq"` // Cross sequence
+		Cts int64 `json:"cts"` // Timestamp from the matching engine (ms)
 	} `json:"data"` // Object
 }
 

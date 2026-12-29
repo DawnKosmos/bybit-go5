@@ -70,7 +70,6 @@ type GetSpreadOrderbookRequest struct {
 
 type GetSpreadOrderbookResponse struct {
 	S string `json:"s"` // Spread combination symbol name
-	// WHY [][]string: see GetMarketOrderbookResponse (task 09).
 	B [][]string `json:"b"`
 	A [][]string `json:"a"`
 	Ts int64 `json:"ts"` // The timestamp (ms) that the system generates the data
