@@ -24,3 +24,9 @@ export interface PreviewResp {
 export interface DownloadResp {
   artifactId: string; fileName: string; sha256: string; size: number; contentBase64: string;
 }
+
+// artifact_get metadata (catalog): proves the export object exists in
+// the Parquet/CAS catalog without transferring its bytes to the browser.
+export interface ArtifactResp {
+  hash: string; bytes: number; kind: string; artifactId: string;
+}

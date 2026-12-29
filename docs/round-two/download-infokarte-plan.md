@@ -232,3 +232,50 @@ der bestehenden Ops.
   kappen; Datei-Export zeigt Bytes *vor* dem Start (Vorschau).
 - `listingEpoch` ist im Spot-Mapping leer ⇒ Infokarte zeigt „Listing: unbekannt“ statt
   zu erfinden, bis Phase 4 das Mapping füllt.
+
+## 11. Nachtrag 2026-12-29 (Sebastian-Entscheidungen, umgesetzt)
+
+Reihenfolge ist fest und modular (jeder Schritt einzeln, sauber getrennt):
+
+1. **Immer zuerst ins Parquet aggregieren.** Provider-Daten landen als
+   Parquet-Bars im Katalog (CAS); „Fehlende Daten laden“ füllt nur Lücken.
+   Die Bestandsanzeige/Balken oben in der Infokarte zeigt, was im
+   gewählten Zeitraum bereits vorhanden ist (grün/rot aus `coverage_get`).
+2. **Im Katalog speichern.** Der Export legt ein Artefakt im Katalog ab
+   (`export_start` + `artifact_get`-Beleg: Hash + Bytes). Standard-Profil
+   ist **`parquet`** (`storage.WriteBarsParquet`, Snappy-spaltenförmig,
+   exakte Dezimalwerte). Entscheidung Parquet vs. ML-Parquet: im
+   Export rendern beide Profile über denselben Bars-Writer; das echte
+   ML-Parquet (`storage.WriteMLParquet`) ist das Schema für
+   ML-Datensätze (Features/Label/Split aus `compute.MLExample`), kein
+   Bar-Speicherformat — daher kein Standard für Bars. **`new-csv`
+   bleibt als Basis/Austauschformat in der Liste wählbar**, ebenso
+   `ml-parquet` für ML-Datensätze.
+3. **Herunterladen (optional, zuletzt).** Erst für ein bereits
+   gespeichertes Artefakt (`artifact_download`, Größen- + SHA-256-
+   Prüfung wie bisher). Die Beschriftung „Datei herunterladen“ ist
+   ersetzt; Herunterladen bleibt als Option erhalten.
+
+Begleitende Fixes (Dashboard „nur Platzhalter, keine Daten“):
+
+- Ursache war ein nicht laufender Server (Tab ohne Reload nach
+  Serverstart trägt zudem ein altes CSRF-Token): Launcher-Start +
+  Reload heilt die Sitzung.
+- `SpotInstruments` wiederholt nur Transportfehler ohne HTTP-Status
+  (beobachteter TLS-EOF von api.bybit.com, 2/5 Proben); HTTP-Fehler
+  bleiben sofort sichtbar. Frontend retryt nur server-seitig als
+  `retryable` deklarierte Fehler (max. 2×) statt pauschal nie.
+- Die Bestandsleiste zeigt bei `coverage_get`-Fehlern eine sichtbare
+  Fehlermeldung statt des neutralen Platzhalter-Balkens.
+
+## 12. Ideen / weitere Schritte (bewusst zurückgestellt, nicht verloren)
+
+- Eigene Registerkarte für Export/Download-Verwaltung, falls die
+  Ablage wächst (Download bleibt bis dahin die optionale Stufe 3
+  in der Infokarte).
+- `coverage_get` für breite PT1M-Fenster begrenzen/bündeln
+  (`pointBudget` bzw. Lücken seitenweise), damit Antworten nicht am
+  1-MiB-Limit enden (2-Monats-Fenster heute `LIMIT`).
+- Instrumentlisten aus dem Katalog/Cache statt nur Live-Abruf
+  (gehört zum Provider-Adapter-Plan).
+- Phase 4 unverändert: Tick-Pipeline, Instrument-Kategorien, Chart.

@@ -7,7 +7,7 @@ import {
 } from './gates';
 import { fieldLogicalName, type CoverageItem, type FieldInfo, type RangeParam, type ResolvedStand } from './model';
 import { PlanPanel, PreviewPanel } from './Panels';
-import type { DownloadResp, FetchPlanResp, JobResp, PreviewResp } from './types';
+import type { ArtifactResp, DownloadResp, FetchPlanResp, JobResp, PreviewResp } from './types';
 
 export interface InfoActionsProps {
   cfg: DashboardConfig;
@@ -28,13 +28,18 @@ const TERMINAL = new Set(['succeeded', 'partial', 'failed', 'cancelled']);
 // view shows; the plan displays actual forecasts, never silent caps.
 const BUDGET = { maxRequests: 100, maxBytes: 536870912 };
 
-// Phase 3 (plan §4/§4.1): "Fehlende Daten laden" (Provider→Katalog) and
-// "Datei herunterladen" (Katalog→Datei) with immediate stale invalidation,
-// locked buttons during runs, visible errors and SHA-256 verification
-// before any file is saved.
+// Phase 3 (plan §4/§4.1), modular in fixed order (Sebastian 2026-12-29):
+// 1) "Fehlende Daten laden" aggregates Provider data FIRST into the
+// Parquet catalog (CAS bars) — the stock bar above shows what already
+// exists; 2) export stores an artifact in the catalog (default profile
+// parquet; new-csv/ml-parquet stay selectable); 3) "Herunterladen" is
+// the optional last step for the already-stored artifact only.
 export function InfoActions(props: InfoActionsProps) {
   const { cfg, seriesId, capabilityId, mappingReason, range, snapChoice, resolved, coverage, catalog, refreshQueries } = props;
-  const [profile, setProfile] = useState('new-csv');
+  // WHY parquet default: bars live in the Parquet catalog as primary
+  // storage (Snappy-columnar, exact decimals); CSV stays selectable as
+  // a basic exchange format and ml-parquet is the ML-dataset profile.
+  const [profile, setProfile] = useState('parquet');
   const [selected, setSelected] = useState<string[]>(DEFAULT_FIELDS);
   const [plan, setPlan] = useState<{ baseSig: string; plan: FetchPlanResp } | null>(null);
   const [fetchJob, setFetchJob] = useState<{ jobId: string; state: string; error?: string } | null>(null);
@@ -46,7 +51,10 @@ export function InfoActions(props: InfoActionsProps) {
   const [previewRunning, setPreviewRunning] = useState(false);
   const [exportErr, setExportErr] = useState('');
   const [exportRunning, setExportRunning] = useState(false);
-  const [download, setDownload] = useState<{ fileName: string; sha256: string; size: number } | null>(null);
+  const [stored, setStored] = useState<{ sha256: string; size: number; standSig: string } | null>(null);
+  const [downloadErr, setDownloadErr] = useState('');
+  const [downloadRunning, setDownloadRunning] = useState(false);
+  const [downloaded, setDownloaded] = useState<{ fileName: string; sha256: string; size: number } | null>(null);
 
   const available = useMemo(() => {
     const out = ['openTime', 'seriesId'];
@@ -76,11 +84,11 @@ export function InfoActions(props: InfoActionsProps) {
   useEffect(() => {
     genRef.current += 1;
     setPlan(null); setFetchJob(null); setFetchMsg(''); setFetchErr('');
-    setPreviewState(null); setPreviewErr(''); setExportErr(''); setDownload(null);
-    setFetchRunning(false); setPreviewRunning(false); setExportRunning(false);
+    setPreviewState(null); setPreviewErr(''); setExportErr(''); setStored(null); setDownloadErr(''); setDownloaded(null);
+    setFetchRunning(false); setPreviewRunning(false); setExportRunning(false); setDownloadRunning(false);
   }, [baseSig]);
 
-  const locked = fetchRunning || previewRunning || exportRunning;
+  const locked = fetchRunning || previewRunning || exportRunning || downloadRunning;
   const current = (gen: number, myBase: string, myStand?: string) =>
     aliveRef.current && genRef.current === gen && baseSigRef.current === myBase
     && (myStand === undefined || standSigRef.current === myStand);
@@ -123,7 +131,7 @@ export function InfoActions(props: InfoActionsProps) {
     if (!activePlan || !activePlan.feasible || !hasWork || locked) return;
     const gen = genRef.current;
     const myBase = baseSig;
-    setFetchErr(''); setFetchMsg(''); setDownload(null); setPreviewState(null);
+    setFetchErr(''); setFetchMsg(''); setStored(null); setDownloaded(null); setPreviewState(null);
     setFetchRunning(true);
     try {
       let job = await call<JobResp>(cfg, 'fetch_start', {
@@ -157,7 +165,7 @@ export function InfoActions(props: InfoActionsProps) {
     const gen = genRef.current;
     const myBase = baseSig;
     const myStand = standSig;
-    setPreviewErr(''); setExportErr(''); setDownload(null); setPreviewState(null);
+    setPreviewErr(''); setExportErr(''); setStored(null); setDownloadErr(''); setDownloaded(null); setPreviewState(null);
     setPreviewRunning(true);
     try {
       const p = await call<PreviewResp>(cfg, 'export_preview', {
@@ -172,12 +180,15 @@ export function InfoActions(props: InfoActionsProps) {
     }
   };
 
-  const runDownload = async () => {
+  // Step 2: store the export as a catalog artifact (Parquet by default).
+  // WHY artifact_get proof instead of downloading bytes: existence and
+  // size in the CAS catalog are the receipt; browser transfer is step 3.
+  const runStore = async () => {
     if (!activePreview || exportGateReason || locked) return;
     const gen = genRef.current;
     const myBase = baseSig;
     const myStand = standSig;
-    setExportErr(''); setDownload(null);
+    setExportErr(''); setStored(null); setDownloadErr(''); setDownloaded(null);
     setExportRunning(true);
     try {
       const job = await call<JobResp>(cfg, 'export_start', {
@@ -190,22 +201,47 @@ export function InfoActions(props: InfoActionsProps) {
       }
       const hash = job.payload?.artifactHash ?? '';
       if (!/^[0-9a-f]{64}$/.test(hash)) throw new Error(`Exportjob ${job.jobId} lieferte keinen gültigen artifactHash.`);
+      const art = await call<ArtifactResp>(cfg, 'artifact_get', { artifactId: hash });
+      if (!current(gen, myBase, myStand)) return;
+      if (art.hash !== hash || art.artifactId !== hash || !(art.bytes > 0)) {
+        throw new Error('Katalog-Abweichung nach dem Speichern — Artefakt nicht als gespeichert markiert.');
+      }
+      setStored({ sha256: hash, size: art.bytes, standSig: myStand });
+    } catch (e) {
+      if (current(gen, myBase, myStand)) setExportErr(errLabel(e));
+    } finally {
+      if (current(gen, myBase, myStand)) setExportRunning(false);
+    }
+  };
+
+  // Step 3 (optional): download the already-stored artifact to the
+  // browser, with the same size + SHA-256 verification as before.
+  const storedNow = stored && stored.standSig === standSig ? stored : null;
+  const runDownloadArtifact = async () => {
+    if (!storedNow || locked) return;
+    const gen = genRef.current;
+    const myBase = baseSig;
+    const myStand = standSig;
+    const hash = storedNow.sha256;
+    setDownloadErr(''); setDownloaded(null);
+    setDownloadRunning(true);
+    try {
       const dl = await call<DownloadResp>(cfg, 'artifact_download', { artifactId: hash });
       if (!current(gen, myBase, myStand)) return;
       if (dl.artifactId !== hash || dl.sha256 !== hash) {
-        throw new Error('Hash-Abweichung zwischen Exportjob und Download — Datei nicht gespeichert.');
+        throw new Error('Hash-Abweichung zwischen Katalog-Artefakt und Download — Datei nicht gespeichert.');
       }
       const bytes = base64ToBytes(dl.contentBase64);
       if (bytes.length !== dl.size) throw new Error(`Größen-Abweichung (${bytes.length} ≠ ${dl.size}) — Datei nicht gespeichert.`);
       const actual = await sha256Hex(bytes);
       if (!current(gen, myBase, myStand)) return;
-      if (actual !== hash) throw new Error(`SHA-256 der Datei weicht vom Export ab (${actual} ≠ ${hash}) — Datei nicht gespeichert.`);
+      if (actual !== hash) throw new Error(`SHA-256 der Datei weicht vom Katalog-Artefakt ab (${actual} ≠ ${hash}) — Datei nicht gespeichert.`);
       saveBlob(bytes, dl.fileName, profile);
-      setDownload({ fileName: dl.fileName, sha256: hash, size: bytes.length });
+      setDownloaded({ fileName: dl.fileName, sha256: hash, size: bytes.length });
     } catch (e) {
-      if (current(gen, myBase, myStand)) setExportErr(errLabel(e));
+      if (current(gen, myBase, myStand)) setDownloadErr(errLabel(e));
     } finally {
-      if (current(gen, myBase, myStand)) setExportRunning(false);
+      if (current(gen, myBase, myStand)) setDownloadRunning(false);
     }
   };
 
@@ -215,7 +251,10 @@ export function InfoActions(props: InfoActionsProps) {
 
   return (
     <div style={{ display: 'grid', gap: 10 }}>
-      <div className="md-label">Laden und Datei</div>
+      <div className="md-label">Laden, Speichern, Herunterladen</div>
+      <div className="md-label" style={{ textTransform: 'none' }}>
+        Reihenfolge: Fehlendes zuerst als Parquet in den Katalog laden (Bestand oben), dann als Parquet-Artefakt speichern — Herunterladen ist optional danach.
+      </div>
       {mappingReason && <div className="md-warn" role="alert">{mappingReason}</div>}
 
       <div style={{ display: 'grid', gap: 4 }}>
@@ -238,9 +277,9 @@ export function InfoActions(props: InfoActionsProps) {
           <label>
             <span className="md-label">Profil </span>
             <select aria-label="export-profile" value={profile} disabled={locked} onChange={(e) => setProfile(e.target.value)}>
+              <option value="parquet">parquet (Standard)</option>
               <option value="new-csv">new-csv (CSV)</option>
-              <option value="parquet">parquet</option>
-              <option value="ml-parquet">ml-parquet</option>
+              <option value="ml-parquet">ml-parquet (ML-Datensätze)</option>
             </select>
           </label>
         </div>
@@ -259,15 +298,27 @@ export function InfoActions(props: InfoActionsProps) {
         {activePreview && <PreviewPanel p={activePreview} />}
         {previewErr && <div className="md-err" role="alert">Vorschau: {previewErr}</div>}
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-          <button className="md-btn" disabled={Boolean(exportGateReason) || locked} onClick={runDownload}>Datei herunterladen</button>
+          <button className="md-btn" disabled={Boolean(exportGateReason) || locked} onClick={runStore}>Im Katalog speichern</button>
           {exportGateReason && (activePreview || previewStale) && (
             <span className="md-label" style={{ textTransform: 'none' }}>{exportGateReason}</span>
           )}
         </div>
-        {exportErr && <div className="md-err" role="alert">Download: {exportErr}</div>}
-        {download && (
+        {exportErr && <div className="md-err" role="alert">Speichern: {exportErr}</div>}
+        {storedNow && (
           <div role="status" style={{ wordBreak: 'break-all' }}>
-            Datei gespeichert: {download.fileName} · {download.size} Bytes · SHA-256 {download.sha256}
+            Im Katalog gespeichert: Profil {profile} · {storedNow.size} Bytes · SHA-256 {storedNow.sha256}
+          </div>
+        )}
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          <button className="md-btn" disabled={!storedNow || locked} onClick={runDownloadArtifact}>Herunterladen</button>
+          {!storedNow && (
+            <span className="md-label" style={{ textTransform: 'none' }}>Optional — erst speichern, dann herunterladen.</span>
+          )}
+        </div>
+        {downloadErr && <div className="md-err" role="alert">Herunterladen: {downloadErr}</div>}
+        {downloaded && (
+          <div role="status" style={{ wordBreak: 'break-all' }}>
+            Heruntergeladen: {downloaded.fileName} · {downloaded.size} Bytes · SHA-256 {downloaded.sha256}
           </div>
         )}
       </div>
