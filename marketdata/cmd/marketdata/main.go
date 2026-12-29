@@ -119,21 +119,6 @@ func run() error {
 		log.Printf("marketdata: recovered %d interrupted job(s) from previous process", n)
 	}
 
-	// Seed the instruments the dashboard offers first (spot PT1M).
-	// WHY ids instr_spot_<symbol>: the dashboard selection carries the
-	// instruments_list instrumentId verbatim as seriesId, and the Bybit
-	// adapter mints exactly that form — seeded ids must match it or the
-	// coverage/fetch path would look up an unknown series.
-	for _, s := range []struct{ id, sym string }{
-		{"instr_spot_BTCUSDT", "BTCUSDT"},
-		{"instr_spot_ETHUSDT", "ETHUSDT"},
-		{"instr_spot_SOLUSDT", "SOLUSDT"},
-	} {
-		if err := st.RegisterInstrument(s.id, s.sym, time.Now().UTC().AddDate(0, 0, -365)); err != nil {
-			log.Printf("seed instrument %s: %v (continuing)", s.id, err)
-		}
-	}
-
 	clock := systemClock{}
 	svc := app.NewService(clock)
 	adapter := &bybit.Adapter{BaseURL: "https://api.bybit.com"}

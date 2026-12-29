@@ -192,10 +192,7 @@ func mapKlineRow(seriesID string, row []string, pos int64, now time.Time) (domai
 }
 
 // SpotInstruments implements app.ProviderPort (instruments_list, A3).
-// WHY no pagination yet: first page (limit 1000, documented max in
-// models) with the raw capture discarded; full cursor paging lands with
-// discovery_refresh (A4 job path). Listing epoch: the spot model carries
-// no launchTime, so ListingEpoch stays empty (unknown, never guessed).
+// Spot has no pagination or launch timestamp in the instrument response.
 func (a *Adapter) SpotInstruments() ([]app.InstrumentInfo, error) {
 	// WHY retry only transport failures (no HTTP status): the live
 	// api.bybit.com endpoint intermittently aborts TLS with EOF
@@ -216,7 +213,7 @@ func (a *Adapter) SpotInstruments() ([]app.InstrumentInfo, error) {
 		if err != nil {
 			return nil, err
 		}
-		resp, err = cl.GetMarketInstrumentsInfoSpot(models.GetMarketInstrumentsInfoRequest{Limit: 1000})
+		resp, err = cl.GetMarketInstrumentsInfoSpot(models.GetMarketInstrumentsInfoRequest{})
 		if err == nil {
 			break
 		}
@@ -230,10 +227,15 @@ func (a *Adapter) SpotInstruments() ([]app.InstrumentInfo, error) {
 	out := make([]app.InstrumentInfo, 0, len(resp.List))
 	for _, it := range resp.List {
 		out = append(out, app.InstrumentInfo{
-			InstrumentID: "instr_spot_" + it.Symbol,
-			Symbol:       it.Symbol,
-			Status:       it.Status,
-			Version:      1,
+			InstrumentID:   "instr_spot_" + it.Symbol,
+			Symbol:         it.Symbol,
+			MarketType:     "crypto-spot",
+			BaseAsset:      it.BaseCoin,
+			QuoteAsset:     it.QuoteCoin,
+			PriceTick:      it.PriceFilter.TickSize,
+			MinOrderAmount: it.LotSizeFilter.MinOrderAmt,
+			Status:         it.Status,
+			Version:        1,
 		})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Symbol < out[j].Symbol })

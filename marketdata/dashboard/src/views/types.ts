@@ -4,6 +4,8 @@ export interface ViewProps { cfg: DashboardConfig; sel: Selection; patch: (p: Pa
 
 export interface InstrumentRow {
   instrumentId: string; symbol: string; status: string; listingEpoch?: string; version: number;
+  marketType?: 'crypto-spot' | 'forex-spot';
+  baseAsset?: string; quoteAsset?: string; priceTick?: string; minOrderAmount?: string;
 }
 export interface CapabilityRow {
   capabilityId: string; providerId: string; status: string; description?: string;

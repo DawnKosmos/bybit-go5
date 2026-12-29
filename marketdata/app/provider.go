@@ -15,11 +15,16 @@ type ProviderPort interface {
 }
 
 type InstrumentInfo struct {
-	InstrumentID string `json:"instrumentId"`
-	Symbol       string `json:"symbol"`
-	ListingEpoch string `json:"listingEpoch,omitempty"`
-	Status       string `json:"status"`
-	Version      int64  `json:"version"`
+	InstrumentID   string `json:"instrumentId"`
+	Symbol         string `json:"symbol"`
+	MarketType     string `json:"marketType,omitempty"`
+	BaseAsset      string `json:"baseAsset,omitempty"`
+	QuoteAsset     string `json:"quoteAsset,omitempty"`
+	PriceTick      string `json:"priceTick,omitempty"`
+	MinOrderAmount string `json:"minOrderAmount,omitempty"`
+	ListingEpoch   string `json:"listingEpoch,omitempty"`
+	Status         string `json:"status"`
+	Version        int64  `json:"version"`
 }
 
 type FieldInfo struct {
@@ -67,6 +72,13 @@ func (s *Service) handleProvider(op Operation, params map[string]any) (any, *dom
 				}
 			}
 			items = filtered
+		}
+		if catalog, ok := s.Coverage.(interface {
+			RegisterDiscoveredInstruments([]InstrumentInfo) error
+		}); ok {
+			if err := catalog.RegisterDiscoveredInstruments(items); err != nil {
+				return nil, &domain.AppError{Code: domain.ErrStorageBlocked, Message: err.Error(), Retryable: true}
+			}
 		}
 		return InstrumentsResult{Items: items}, nil
 	case "fields_list":

@@ -12,6 +12,13 @@ import {
   type CoverageItem, type FieldInfo, type QualityRow, type SnapshotInfo,
 } from './model';
 
+const assetNames: Readonly<Record<string, string>> = {
+  ADA: 'Cardano', BTC: 'Bitcoin', ETH: 'Ether', SOL: 'Solana', USDC: 'USD Coin', USDT: 'Tether',
+};
+
+const assetLabel = (ticker: string) => Object.hasOwn(assetNames, ticker)
+  ? `${ticker} (${assetNames[ticker]})` : ticker;
+
 export interface InfoCardProps {
   cfg: DashboardConfig;
   sel: Selection;
@@ -29,6 +36,7 @@ export function InfoCard({ cfg, sel, patch, instrument, capabilityId, onClose }:
   const seriesId = instrument.instrumentId;
   const range = { start: sel.rangeStart, end: sel.rangeEnd };
   const [snapChoice, setSnapChoice] = useState('latest');
+  const { baseAsset, quoteAsset, marketType, priceTick, minOrderAmount } = instrument;
 
   const snapshots = useQuery({
     queryKey: ['infocard', cfg.actorId, 'snapshots_list', seriesId],
@@ -114,7 +122,7 @@ export function InfoCard({ cfg, sel, patch, instrument, capabilityId, onClose }:
   const standText = snapshots.isPending ? 'Laden …' : resolved.primary
     ? `${resolved.mode === 'latest' && resolved.ids.length > 1
       ? `${resolved.ids.length} Abschnitte · ` : ''}${resolved.primary.snapshotId} · ${formatUtc(resolved.primary.createdAt)}`
-    : '—';
+    : 'Kein gespeicherter Stand im Zeitraum';
   const fieldListText = catalog.length > 0 ? catalog.map((f) => fieldLogicalName(f.fieldId)).join(' ') : '—';
 
   return (
@@ -130,7 +138,7 @@ export function InfoCard({ cfg, sel, patch, instrument, capabilityId, onClose }:
         <strong>{instrument.symbol}</strong>
         <span className="tabular">{instrument.instrumentId}</span>
         <span className="md-label">Status</span>
-        <span className={instrument.status === 'bedient' ? '' : 'md-warn'}>{instrument.status}</span>
+        <span className={instrument.status === 'Trading' ? '' : 'md-warn'}>{instrument.status === 'Trading' ? 'Handel aktiv' : instrument.status}</span>
         <span className="md-label">Version</span>
         <span className="tabular">{instrument.version}</span>
         <button className="md-btn" style={{ marginLeft: 'auto' }} onClick={onClose}>Infokarte schließen</button>
@@ -144,10 +152,28 @@ export function InfoCard({ cfg, sel, patch, instrument, capabilityId, onClose }:
         </div>
         <div>
           <span className="md-label">Listing UTC</span>{' '}
-          <span className="md-value">{instrument.listingEpoch || 'unbekannt'}</span>
+          <span className="md-value">{instrument.listingEpoch || 'Kein Datum vom Handelsplatz'}</span>
           <span> · </span>
           <span className="md-label">Felder</span> <span className="md-value tabular">{fieldListText}</span>
         </div>
+      </div>
+
+      <div style={{ display: 'grid', gap: 4 }}>
+        <strong>{marketType === 'crypto-spot' ? 'Krypto-Spotmarkt · Bybit' : marketType === 'forex-spot' ? 'Devisen-Kassamarkt' : 'Marktart nicht angegeben'}</strong>
+        {baseAsset && quoteAsset && (
+          <span>{assetLabel(baseAsset)} ist der gehandelte Basiswert. Der Kurs gibt an, wie viel {assetLabel(quoteAsset)} eine Einheit {baseAsset} kostet.</span>
+        )}
+        {marketType === 'crypto-spot' && (
+          <span>Spot ist direkter Handel mit dem Basiswert. Eine 1-Minuten-Kerze fasst Startkurs, Höchstkurs, Tiefstkurs und Schlusskurs auf Bybit zusammen.
+            {baseAsset && quoteAsset && ` Volumen zählt die auf Bybit gehandelte Menge in ${baseAsset}. Umsatz misst ihren Gegenwert in ${quoteAsset}.`}
+          </span>
+        )}
+        {marketType === 'forex-spot' && (
+          <span>Der Devisen-Kassamarkt ist dezentral. Es gibt kein laufend erfasstes Gesamtvolumen über alle Handelsplätze.
+            Tick-Volumen zählt Preisaktualisierungen im jeweiligen Feed. Einzelne Handelsplätze können ihr eigenes Handelsvolumen melden.</span>
+        )}
+        {priceTick && <span>Kleinster Preisschritt: {priceTick} {quoteAsset}</span>}
+        {minOrderAmount && <span>Mindestwert einer Order: {minOrderAmount} {quoteAsset}</span>}
       </div>
 
       {snapshots.error && <div className="md-err" role="alert">Stände: {errLabel(snapshots.error)}</div>}
@@ -182,6 +208,7 @@ export function InfoCard({ cfg, sel, patch, instrument, capabilityId, onClose }:
       <FieldPresence
         fields={catalog}
         presence={presence}
+        hasData={resolved.ids.length > 0}
         loading={fields.isPending || snapshots.isPending || qPending}
         error={fields.error ? errLabel(fields.error) : qError ? errLabel(qError) : undefined}
       />

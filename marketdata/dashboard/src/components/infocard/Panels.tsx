@@ -19,7 +19,7 @@ export function PlanPanel({
       </div>
       {sp && (
         <div className="md-label tabular" style={{ textTransform: 'none' }}>
-          Bereits vorhanden: {sp.observed}/{sp.expected} Slots · {sp.reusable?.length ?? 0} Abschnitt(e) ·
+          Bereits vorhanden: {sp.observed}{sp.expected > 0 ? `/${sp.expected}` : ''} Slots · {sp.reusable?.length ?? 0} Abschnitt(e) ·
           Nachladen: {formatGaps(sp.fetch ?? []) || '—'}
         </div>
       )}

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { call, type DashboardConfig } from '../../api';
 import { base64ToBytes, errLabel, saveBlob, sha256Hex } from './file';
 import {
-  coverageNumbers, exportGateReason as gateExport, fetchGateReason as gateFetch,
+  catalogExportGateReason, coverageNumbers, exportGateReason as gateExport, fetchGateReason as gateFetch,
   previewGateReason as gatePreview, rangeIsValid,
 } from './gates';
 import { fieldLogicalName, type CoverageItem, type FieldInfo, type RangeParam, type ResolvedStand } from './model';
@@ -23,7 +23,7 @@ export interface InfoActionsProps {
 }
 
 const DEFAULT_FIELDS = ['openTime', 'seriesId', 'open', 'high', 'low', 'close', 'volume'];
-const TERMINAL = new Set(['succeeded', 'partial', 'failed', 'cancelled']);
+const TERMINAL = new Set(['succeeded', 'partial', 'failed', 'cancelled', 'paused']);
 // WHY 100 requests / 512 MiB: same bounded default budget the Coverage
 // view shows; the plan displays actual forecasts, never silent caps.
 const BUDGET = { maxRequests: 100, maxBytes: 536870912 };
@@ -95,7 +95,8 @@ export function InfoActions(props: InfoActionsProps) {
 
   const rangeValid = rangeIsValid(range);
   const nums = coverageNumbers(coverage);
-  const fetchGateReason = gateFetch({ mappingReason, rangeValid, coverage, nums });
+  const unconfirmed = Boolean(coverage && !nums.known);
+  const fetchGateReason = gateFetch({ mappingReason, rangeValid, coverage, nums, allowUnconfirmed: true });
   const previewGateReason = gatePreview({
     mappingReason, rangeValid, catalogCount: catalog.length, selectedCount: orderedSelected.length, resolved,
   });
@@ -116,7 +117,10 @@ export function InfoActions(props: InfoActionsProps) {
     setFetchRunning(true);
     try {
       const p = await call<FetchPlanResp>(cfg, 'fetch_plan', {
-        seriesIds: [seriesId], range, discoveryVersion: 'local', mode: 'history', budget: BUDGET,
+        seriesIds: [seriesId], range, discoveryVersion: 'local', budget: BUDGET,
+        ...(unconfirmed
+          ? { mode: 'backfill', reason: 'Expliziter Abruf für einen Zeitraum mit unbekanntem Listing-Datum' }
+          : { mode: 'history' }),
       });
       if (!current(gen, myBase)) return;
       setPlan({ baseSig: myBase, plan: p });
@@ -160,6 +164,10 @@ export function InfoActions(props: InfoActionsProps) {
     }
   };
 
+  const preparePreview = () => call<PreviewResp>(cfg, 'export_preview', {
+    snapshotIds: resolved.ids, profile, range, fieldIds: orderedSelected, recipe: {},
+  });
+
   const runPreview = async () => {
     if (previewGateReason || locked) return;
     const gen = genRef.current;
@@ -168,80 +176,96 @@ export function InfoActions(props: InfoActionsProps) {
     setPreviewErr(''); setExportErr(''); setStored(null); setDownloadErr(''); setDownloaded(null); setPreviewState(null);
     setPreviewRunning(true);
     try {
-      const p = await call<PreviewResp>(cfg, 'export_preview', {
-        snapshotIds: resolved.ids, profile, range, fieldIds: orderedSelected, recipe: {},
-      });
-      if (!current(gen, myBase, myStand)) return;
-      setPreviewState({ standSig: myStand, p });
+      const p = await preparePreview();
+      if (current(gen, myBase, myStand)) setPreviewState({ standSig: myStand, p });
     } catch (e) {
       if (current(gen, myBase, myStand)) setPreviewErr(errLabel(e));
     } finally {
-      if (current(gen, myBase, myStand)) setPreviewRunning(false);
+      if (current(gen, myBase)) setPreviewRunning(false);
     }
   };
 
-  // Step 2: store the export as a catalog artifact (Parquet by default).
-  // WHY artifact_get proof instead of downloading bytes: existence and
-  // size in the CAS catalog are the receipt; browser transfer is step 3.
+  const storeExport = async (preview: PreviewResp, stillCurrent: () => boolean) => {
+    let job = await call<JobResp>(cfg, 'export_start', {
+      planId: preview.planId, planHash: preview.planHash,
+      idempotencyKey: `ui_${preview.planId}`,
+    });
+    while (stillCurrent() && !TERMINAL.has(job.state)) {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      if (!stillCurrent()) return;
+      job = await call<JobResp>(cfg, 'job_get', { jobId: job.jobId });
+    }
+    if (!stillCurrent()) return;
+    if (job.state !== 'succeeded') {
+      throw new Error(`Exportjob ${job.jobId}: ${job.state}${job.error ? ' · ' + job.error : ''}`);
+    }
+    const hash = job.payload?.artifactHash ?? '';
+    if (!/^[0-9a-f]{64}$/.test(hash)) throw new Error('Der Exportjob hat keine gültige Datei-ID geliefert.');
+    const art = await call<ArtifactResp>(cfg, 'artifact_get', { artifactId: hash });
+    if (!stillCurrent()) return;
+    if (art.hash !== hash || art.artifactId !== hash || !(art.bytes > 0)) {
+      throw new Error('Das Export-Artefakt konnte im Katalog nicht bestätigt werden.');
+    }
+    return { sha256: hash, size: art.bytes, standSig };
+  };
+
   const runStore = async () => {
     if (!activePreview || exportGateReason || locked) return;
     const gen = genRef.current;
-    const myBase = baseSig;
-    const myStand = standSig;
+    const stillCurrent = () => current(gen, baseSig, standSig);
     setExportErr(''); setStored(null); setDownloadErr(''); setDownloaded(null);
     setExportRunning(true);
     try {
-      const job = await call<JobResp>(cfg, 'export_start', {
-        planId: activePreview.planId, planHash: activePreview.planHash,
-        idempotencyKey: `ui_${activePreview.planId}`,
-      });
-      if (!current(gen, myBase, myStand)) return;
-      if (job.state !== 'succeeded') {
-        throw new Error(`Exportjob ${job.jobId} endete mit Status ${job.state}${job.error ? ': ' + job.error : ''}`);
-      }
-      const hash = job.payload?.artifactHash ?? '';
-      if (!/^[0-9a-f]{64}$/.test(hash)) throw new Error(`Exportjob ${job.jobId} lieferte keinen gültigen artifactHash.`);
-      const art = await call<ArtifactResp>(cfg, 'artifact_get', { artifactId: hash });
-      if (!current(gen, myBase, myStand)) return;
-      if (art.hash !== hash || art.artifactId !== hash || !(art.bytes > 0)) {
-        throw new Error('Katalog-Abweichung nach dem Speichern — Artefakt nicht als gespeichert markiert.');
-      }
-      setStored({ sha256: hash, size: art.bytes, standSig: myStand });
+      const item = await storeExport(activePreview, stillCurrent);
+      if (item && stillCurrent()) setStored(item);
     } catch (e) {
-      if (current(gen, myBase, myStand)) setExportErr(errLabel(e));
+      if (stillCurrent()) setExportErr(errLabel(e));
     } finally {
-      if (current(gen, myBase, myStand)) setExportRunning(false);
+      if (current(gen, baseSig)) setExportRunning(false);
     }
   };
 
-  // Step 3 (optional): download the already-stored artifact to the
-  // browser, with the same size + SHA-256 verification as before.
   const storedNow = stored && stored.standSig === standSig ? stored : null;
+  const downloadGateReason = storedNow ? undefined
+    : previewGateReason ?? catalogExportGateReason(nums) ?? (activePreview ? exportGateReason : undefined);
+
   const runDownloadArtifact = async () => {
-    if (!storedNow || locked) return;
+    if (downloadGateReason || locked) return;
     const gen = genRef.current;
-    const myBase = baseSig;
-    const myStand = standSig;
-    const hash = storedNow.sha256;
+    const stillCurrent = () => current(gen, baseSig, standSig);
     setDownloadErr(''); setDownloaded(null);
     setDownloadRunning(true);
     try {
+      let item = storedNow;
+      if (!item) {
+        const preview = activePreview ?? await preparePreview();
+        if (!stillCurrent()) return;
+        setPreviewState({ standSig, p: preview });
+        const reason = gateExport({ mappingReason, rangeValid, preview, previewStale: false, nums });
+        if (reason) throw new Error(reason);
+        item = await storeExport(preview, stillCurrent) ?? null;
+        if (!item || !stillCurrent()) return;
+        setStored(item);
+      }
+      const hash = item.sha256;
       const dl = await call<DownloadResp>(cfg, 'artifact_download', { artifactId: hash });
-      if (!current(gen, myBase, myStand)) return;
+      if (!stillCurrent()) return;
       if (dl.artifactId !== hash || dl.sha256 !== hash) {
-        throw new Error('Hash-Abweichung zwischen Katalog-Artefakt und Download — Datei nicht gespeichert.');
+        throw new Error('Die Download-Datei gehört zu einem anderen Katalog-Artefakt.');
       }
       const bytes = base64ToBytes(dl.contentBase64);
-      if (bytes.length !== dl.size) throw new Error(`Größen-Abweichung (${bytes.length} ≠ ${dl.size}) — Datei nicht gespeichert.`);
+      if (bytes.length !== dl.size || dl.size !== item.size) {
+        throw new Error(`Dateigröße weicht vom Katalog ab (${bytes.length} / ${dl.size} / ${item.size} Bytes).`);
+      }
       const actual = await sha256Hex(bytes);
-      if (!current(gen, myBase, myStand)) return;
-      if (actual !== hash) throw new Error(`SHA-256 der Datei weicht vom Katalog-Artefakt ab (${actual} ≠ ${hash}) — Datei nicht gespeichert.`);
+      if (!stillCurrent()) return;
+      if (actual !== hash) throw new Error('Die Prüfsumme der Download-Datei weicht vom Katalog ab.');
       saveBlob(bytes, dl.fileName, profile);
       setDownloaded({ fileName: dl.fileName, sha256: hash, size: bytes.length });
     } catch (e) {
-      if (current(gen, myBase, myStand)) setDownloadErr(errLabel(e));
+      if (stillCurrent()) setDownloadErr(errLabel(e));
     } finally {
-      if (current(gen, myBase, myStand)) setDownloadRunning(false);
+      if (current(gen, baseSig)) setDownloadRunning(false);
     }
   };
 
@@ -253,13 +277,13 @@ export function InfoActions(props: InfoActionsProps) {
     <div style={{ display: 'grid', gap: 10 }}>
       <div className="md-label">Laden, Speichern, Herunterladen</div>
       <div className="md-label" style={{ textTransform: 'none' }}>
-        Reihenfolge: Fehlendes zuerst als Parquet in den Katalog laden (Bestand oben), dann als Parquet-Artefakt speichern — Herunterladen ist optional danach.
+        Fehlende Marktdaten zuerst in den Katalog laden. „Herunterladen“ bereitet die Datei aus dem gewählten Datenstand vor und speichert sie im Browser.
       </div>
       {mappingReason && <div className="md-warn" role="alert">{mappingReason}</div>}
 
       <div style={{ display: 'grid', gap: 4 }}>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-          <button className="md-btn" disabled={Boolean(fetchGateReason) || locked} onClick={runPlan}>Fehlende Daten laden</button>
+          <button className="md-btn" disabled={Boolean(fetchGateReason) || locked} onClick={runPlan}>{unconfirmed ? 'Provider-Abruf planen' : 'Fehlende Daten laden'}</button>
           {fetchGateReason && <span className="md-label" style={{ textTransform: 'none' }}>{fetchGateReason}</span>}
         </div>
         {activePlan && <PlanPanel plan={activePlan} hasWork={hasWork} locked={locked} onStart={startFetch} />}
@@ -310,9 +334,9 @@ export function InfoActions(props: InfoActionsProps) {
           </div>
         )}
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-          <button className="md-btn" disabled={!storedNow || locked} onClick={runDownloadArtifact}>Herunterladen</button>
-          {!storedNow && (
-            <span className="md-label" style={{ textTransform: 'none' }}>Optional — erst speichern, dann herunterladen.</span>
+          <button className="md-btn" disabled={Boolean(downloadGateReason) || locked} onClick={runDownloadArtifact}>Herunterladen</button>
+          {downloadGateReason && (
+            <span className="md-label" style={{ textTransform: 'none' }}>{downloadGateReason}</span>
           )}
         </div>
         {downloadErr && <div className="md-err" role="alert">Herunterladen: {downloadErr}</div>}

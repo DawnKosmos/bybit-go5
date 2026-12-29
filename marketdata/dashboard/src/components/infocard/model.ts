@@ -180,7 +180,7 @@ export function coverageDisplay(item?: CoverageItem): CoverageDisplay {
     return {
       known: false, present: 0, missing: 0, expected: 0, gaps: [],
       segments: [{ kind: 'unknown', flex: 1 }],
-      summary: `Bestand unbekannt · ${item.reason ?? 'Grund fehlt'}`,
+      summary: `${item.observedSlots ?? 0} gespeicherte Minuten · Bestand unbekannt · ${item.reason ?? 'Verfügbarkeit offen'}`,
       gapsText: '',
     };
   }

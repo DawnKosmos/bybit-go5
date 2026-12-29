@@ -6,10 +6,11 @@ import { SkeletonLine } from './Skeleton';
 // from quality_get per resolved snapshot. No proof renders as
 // "unbekannt" instead of inventing a reason.
 export function FieldPresence({
-  fields, presence, loading, error,
+  fields, presence, hasData, loading, error,
 }: {
   fields: FieldInfo[];
   presence: PresenceEntry[];
+  hasData: boolean;
   loading: boolean;
   error?: string;
 }) {
@@ -39,7 +40,7 @@ export function FieldPresence({
               <span className="md-label" style={{ textTransform: 'none' }}>
                 {f.unit} · {f.status} · {f.path}
               </span>
-              <span className={tone}>Belegung: {p?.text ?? 'unbekannt'}</span>
+              <span className={tone}>Belegung: {p?.text ?? (!loading && !error && !hasData ? 'Noch keine gespeicherten Kerzen im Zeitraum' : 'Nicht geprüft')}</span>
             </div>
           );
         })}

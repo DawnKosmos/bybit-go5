@@ -6,6 +6,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/DawnKosmos/bybit-go5/marketdata/app"
 	"github.com/DawnKosmos/bybit-go5/marketdata/domain"
 )
 
@@ -17,6 +18,26 @@ func (s *Store) RegisterInstrument(seriesID, symbol string, listingStart time.Ti
 	_, err := s.DB.Exec(`INSERT INTO instruments(series_id,symbol,listing_start_ms) VALUES(?,?,?)
 		ON CONFLICT(series_id) DO NOTHING`, seriesID, symbol, listingStart.UnixMilli())
 	return err
+}
+
+func (s *Store) RegisterDiscoveredInstruments(items []app.InstrumentInfo) error {
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	stmt, err := tx.Prepare(`INSERT INTO instruments(series_id,symbol,listing_start_ms) VALUES(?,?,0)
+  ON CONFLICT(series_id) DO NOTHING`)
+	if err != nil {
+		return err
+	}
+	defer stmt.Close()
+	for _, item := range items {
+		if _, err := stmt.Exec(item.InstrumentID, item.Symbol); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 func (s *Store) InstrumentSymbol(seriesID string) (string, bool) {
@@ -34,7 +55,7 @@ func (s *Store) ListingStart(seriesID string) (time.Time, bool) {
 	if err == sql.ErrNoRows {
 		return time.Time{}, false
 	}
-	if err != nil {
+	if err != nil || ms == 0 {
 		return time.Time{}, false
 	}
 	return time.UnixMilli(ms).UTC(), true

@@ -40,8 +40,17 @@ func (s *Service) handleCoverage(actor Actor, params map[string]any) (any, *doma
 		// WHY CheckSlots with zero listing when unknown: it returns
 		// denominatorOk=false plus the reason (no gaps, no quote), so
 		// the infocard stays neutral instead of inventing slots.
-		listing, _ := s.Coverage.ListingStart(sid)
+		listing, known := s.Coverage.ListingStart(sid)
 		rep := domain.CheckSlots(r, listing, time.Time{}, times)
+		if symbol, discovered := s.Coverage.InstrumentSymbol(sid); !known && discovered && sid == "instr_spot_"+symbol {
+			grid := domain.CheckSlots(r, r.Start, time.Time{}, times)
+			rep.Observed, rep.Duplicates = grid.Observed, grid.Duplicates
+			if grid.Expected > 0 && len(grid.Gaps) == 0 && grid.Observed == grid.Expected && grid.Duplicates == 0 {
+				rep = grid
+			} else {
+				rep.Reason = "Listing-Datum fehlt. Gespeicherte Minuten sind bestätigt, die übrige Verfügbarkeit ist offen."
+			}
+		}
 		ci.ExpectedSlots = rep.Expected
 		ci.ObservedSlots = rep.Observed
 		ci.Duplicates = rep.Duplicates

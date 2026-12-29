@@ -129,7 +129,7 @@ export function SourcesView({ cfg, sel, patch }: ViewProps) {
                 <div style={{ width: 110, flexShrink: 0, padding: '0 8px' }}>
                   <span className={r.status === 'bedient' ? '' : 'md-warn'}>{r.status}</span>
                 </div>
-                <div style={{ width: 180, flexShrink: 0, padding: '0 8px' }}>{r.listingEpoch ?? 'unbekannt'}</div>
+                <div style={{ width: 180, flexShrink: 0, padding: '0 8px' }}>{r.listingEpoch ?? 'Kein Datum vom Handelsplatz'}</div>
                 <div style={{ width: 80, flexShrink: 0, padding: '0 8px' }}>{r.version}</div>
               </div>
               <div id={panelId} className="md-acc-panel" role="region" aria-label={`Infokarte ${r.symbol}`}>

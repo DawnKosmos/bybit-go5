@@ -25,15 +25,15 @@ export function coverageNumbers(cov?: CoverageItem): CoverageNumbers {
   return { known, expected, observed, duplicates, gapsCount, missing };
 }
 
-// WHY load only on confirmed red: unknown denominator or pending/failed
-// coverage must never enable "Fehlende Daten laden" (plan §4.1).
+// Pending or failed coverage cannot start a fetch. The instrument card
+// can explicitly plan a bounded provider query for unconfirmed minutes.
 export function fetchGateReason(o: {
-  mappingReason?: string; rangeValid: boolean; coverage?: CoverageItem; nums: CoverageNumbers;
+  mappingReason?: string; rangeValid: boolean; coverage?: CoverageItem; nums: CoverageNumbers; allowUnconfirmed?: boolean;
 }): string | undefined {
   return o.mappingReason
     ?? (!o.rangeValid ? 'Zeitraum ungültig: Ende muss nach Start liegen.' : undefined)
     ?? (!o.coverage ? 'Bestand wird noch geladen.' : undefined)
-    ?? (o.coverage && !o.nums.known ? `Bestand unbekannt: ${o.coverage.reason ?? 'kein Nenner'}` : undefined)
+    ?? (o.coverage && !o.nums.known && !o.allowUnconfirmed ? `Bestand unbekannt: ${o.coverage.reason ?? 'kein Nenner'}` : undefined)
     ?? (o.nums.known && o.nums.missing === 0
       ? (o.nums.duplicates > 0
         ? 'Keine fehlenden Slots; doppelte Slots vorhanden.'
@@ -70,13 +70,19 @@ export function exportGateReason(o: {
       : 'Vorschau fehlt — erst Vorschau ausführen.';
   }
   if (preview.qualityDecision !== 'pass') return `Qualität ${preview.qualityDecision} — Export gesperrt.`;
+  const catalogReason = catalogExportGateReason(nums);
+  if (catalogReason) return catalogReason;
+  if (preview.rows !== nums.expected) {
+    return `Vorschauzeilen ${preview.rows} ≠ erwartete Slots ${nums.expected} — unvollständiger Stand, Export gesperrt.`;
+  }
+  return undefined;
+}
+
+export function catalogExportGateReason(nums: CoverageNumbers): string | undefined {
   if (!nums.known) return 'Katalogbestand unbekannt — Export gesperrt.';
   if (nums.observed !== nums.expected || nums.missing > 0 || nums.gapsCount > 0 || nums.duplicates > 0) {
     return `Katalog nicht vollständig gedeckt (${nums.observed}/${nums.expected} Slots, ${nums.gapsCount} Lücke(n), ${nums.duplicates} doppelt) — Export gesperrt.`;
   }
   if (nums.expected <= 0) return 'Keine erwarteten Slots im Zeitraum — Export gesperrt.';
-  if (preview.rows !== nums.expected) {
-    return `Vorschauzeilen ${preview.rows} ≠ erwartete Slots ${nums.expected} — unvollständiger Stand, Export gesperrt.`;
-  }
   return undefined;
 }

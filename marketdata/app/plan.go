@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/DawnKosmos/bybit-go5/marketdata/domain"
@@ -146,6 +147,12 @@ func (p *Planner) MakePlan(actor Actor, in PlanInput) (Plan, *domain.AppError) {
 		sp.Expected, sp.Observed, sp.Duplicates = rep.Expected, rep.Observed, rep.Duplicates
 		sp.Reusable = minuteRanges(times)
 		switch {
+		case !known && in.Mode == "backfill" && sp.Symbol != "" && sid == "instr_spot_"+sp.Symbol && strings.TrimSpace(in.Reason) != "":
+			// A confirmed user backfill may query unobserved slots in the
+			// chosen window. An unobserved slot is not evidence of a market gap.
+			sp.Unclear = []domain.Range{in.Range}
+			sp.Fetch = domain.CheckSlots(in.Range, in.Range.Start, time.Time{}, times).Gaps
+			plan.Warnings = append(plan.Warnings, "Listing-Datum unbekannt. Bybit wird nur für noch nicht gespeicherte Minuten im gewählten Zeitraum abgefragt.")
 		case !known:
 			sp.Unclear = []domain.Range{in.Range}
 			plan.Warnings = append(plan.Warnings, fmt.Sprintf("series %s: listing epoch unknown, interval unclear (probe offered, not auto-fetched)", sid))
