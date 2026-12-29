@@ -81,7 +81,7 @@ func (s *Service) handleFetchPlan(actor Actor, params map[string]any) (any, *dom
 	if aerr != nil {
 		return nil, aerr
 	}
-	planner := Planner{Coverage: s.Coverage, Clock: s.Clock}
+	planner := Planner{Coverage: s.Coverage, Clock: s.Clock, Providers: s.Providers}
 	plan, aerr := planner.MakePlan(actor, PlanInput{
 		SeriesIDs:        paramStringList(params, "seriesIds"),
 		ProviderID:       paramString(params, "providerId"),

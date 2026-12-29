@@ -118,8 +118,20 @@ type ListingEvidencePort interface {
 }
 
 type Planner struct {
-	Coverage CoveragePort
-	Clock    Clock
+	Coverage  CoveragePort
+	Clock     Clock
+	Providers *ProviderRegistry
+}
+
+// boundSpotCapability nutzt im Registry-Modus die deklarierte
+// Capability-Bindung (Family=bars, PipelineEnabled) statt eines
+// ID-Präfixes (Plan §4.5, WHY: IDs sind opak). Ohne Registry gilt
+// die historische Bybit/Binance-Fallback-Regel für Altdaten.
+func (p *Planner) boundSpotCapability(providerID, capabilityID string) bool {
+	if p.Providers != nil {
+		return p.Providers.IsBoundSpotCapability(providerID, capabilityID)
+	}
+	return isBoundSpotCapability(capabilityID)
 }
 
 func minuteRanges(times []time.Time) []domain.Range {
@@ -196,11 +208,21 @@ func (p *Planner) MakePlan(actor Actor, in PlanInput) (Plan, *domain.AppError) {
 			sp.ProviderID = "bybit"
 		}
 		if sp.CapabilityID == "" {
-			switch sp.ProviderID {
-			case "bybit":
-				sp.CapabilityID = "bybit.spot.bars.pt1m"
-			case "binance":
-				sp.CapabilityID = "binance.spot.bars.pt1m"
+			// WHY Registry statt Provider-Switch (Plan §4.5): jede
+			// registrierte Bars-Capability mit Pipeline erhält ihre
+			// Default-Bindung; der Switch bleibt nur für den
+			// Legacy-Betrieb ohne Registry (§4.5 Altdaten-Fallback).
+			if p.Providers != nil {
+				if capID, ok := p.Providers.DefaultBarsCapability(sp.ProviderID); ok {
+					sp.CapabilityID = capID
+				}
+			} else {
+				switch sp.ProviderID {
+				case "bybit":
+					sp.CapabilityID = "bybit.spot.bars.pt1m"
+				case "binance":
+					sp.CapabilityID = "binance.spot.bars.pt1m"
+				}
 			}
 		}
 		listing, known := p.Coverage.ListingStart(sid)
@@ -213,11 +235,11 @@ func (p *Planner) MakePlan(actor Actor, in PlanInput) (Plan, *domain.AppError) {
 		sp.Reusable = minuteRanges(times)
 		switch {
 		case !known && in.Mode == "backfill" && sp.Symbol != "" && sp.CapabilityID != "" &&
-			isBoundSpotCapability(sp.CapabilityID) && strings.TrimSpace(in.Reason) != "":
+			p.boundSpotCapability(sp.ProviderID, sp.CapabilityID) && strings.TrimSpace(in.Reason) != "":
 			// WHY Capability-/Provider-Bindung statt ID-Präfix (Plan §4.5):
 			// ein bestätigter Backfill darf nur für eine gebundene Spot-
-			// Bars-Capability laufen — für Binance wie für Bybit, ohne
-			// Semantik aus ID-Strings zu raten.
+			// Bars-Capability laufen — für Bybit, Binance und Binance.US
+			// über dieselbe Registry-Regel, ohne ID-Semantik zu raten.
 			sp.Unclear = []domain.Range{in.Range}
 			sp.Fetch = domain.CheckSlots(in.Range, in.Range.Start, time.Time{}, times).Gaps
 			plan.Warnings = append(plan.Warnings, "Listing-Datum unbekannt. "+sp.ProviderID+" wird nur für noch nicht gespeicherte Minuten im gewählten Zeitraum abgefragt.")

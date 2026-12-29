@@ -33,3 +33,22 @@ Nur Spot-Rest (`klines`, `aggTrades`, `depth`). Futures/Optionen/
 Margin/Streams sind nicht implementiert und bleiben als Restlücke in
 `docs/round-two/B2-implementation.md` geführt — keine Behauptung über
 nicht bediente Wege.
+
+## Binance.US (parametrisierte zweite Instanz, 30.12.2026)
+
+- Kein zweites Paket und kein Copy-Paste: `Adapter{BaseURL: BinanceUSBaseURL,
+  ProviderID: BinanceUSProviderID}` nutzt denselben Client, dieselben
+  Fixtures und denselben Offline-Vertrag. Kein Cross-Import zwischen
+  Provider-Paketen (01/06 B2).
+- Eigene Registry-ID `binance.us`, eigene Capability-IDs
+  (`binance.us.spot.bars.pt1m` usw.), eigene Instrument-IDs
+  (`instr_binance_us_<symbol>`), eigener Base-URL `https://api.binance.us`.
+  Das Dashboard übernimmt den Provider automatisch aus `capabilities_list`.
+- **Kein B2-Live-PASS** (`liveStatus: NOT_RUN`): die B2-Live-Belege
+  gehören ausschließlich `api.binance.com`. Endpunktumfang,
+  Nutzungsbedingungen und regionale Verfügbarkeit von Binance.US
+  wurden in dieser Sitzung nicht primär verifiziert (Web-Recherche
+  blockiert); keine Paritätsbehauptung, keine Live-Anfrage.
+- Regression: `app/provider_binance_us_e2e_test.go` (Isolation gegen
+  `binance.com` und `bybit`, 0 Fremdaufrufe) und
+  `cmd/marketdata/providers_test.go` (Registry-/Worker-Bindung).

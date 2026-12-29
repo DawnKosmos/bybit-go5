@@ -170,7 +170,7 @@ func (a *Adapter) SpotInstruments() ([]app.InstrumentInfo, error) {
 	out := make([]app.InstrumentInfo, 0, len(ex.Symbols))
 	for _, it := range ex.Symbols {
 		out = append(out, app.InstrumentInfo{
-			InstrumentID: "instr_binance_" + it.Symbol,
+			InstrumentID: a.instrumentPrefix() + it.Symbol,
 			Symbol:       it.Symbol,
 			// WHY Marktart + Basis-/Kurswährung (Provider-Plan P3):
 			// exchangeInfo liefert sie belegt; der Planner braucht die
@@ -181,8 +181,8 @@ func (a *Adapter) SpotInstruments() ([]app.InstrumentInfo, error) {
 			QuoteAsset:   it.QuoteAsset,
 			Status:       it.Status,
 			Version:      1,
-			ProviderID:   "binance",
-			CapabilityID: SpotBarsCapabilityID,
+			ProviderID:   a.providerID(),
+			CapabilityID: a.barsCapabilityID(),
 		})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Symbol < out[j].Symbol })

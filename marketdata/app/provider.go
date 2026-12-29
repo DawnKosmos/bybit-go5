@@ -90,10 +90,11 @@ func (s *Service) handleProvider(op Operation, params map[string]any) (any, *dom
 		} else {
 			src, desc = a, d
 			if op.ID == "instruments_list" {
-				// WHY Access-Gate vor Netz: fehlender Key ⇒ sichtbar
-				// access_required, kein Netzwerkversuch (Plan §4.1).
-				if status, reason := s.Providers.AccessStatusOf(desc); status == "access_required" {
-					return nil, domain.Unavailable("access_required: " + reason)
+				// WHY Access-Gate vor Netz: fehlender Key oder fehlender
+				// Vertrag ⇒ sichtbarer Grund, kein Netzwerkversuch
+				// (Plan §4.1/§4.5). blocked hat keinen aktiven Client.
+				if status, reason := s.Providers.AccessStatusOf(desc); status != "ready" {
+					return nil, domain.Unavailable(status + ": " + reason)
 				}
 			}
 		}

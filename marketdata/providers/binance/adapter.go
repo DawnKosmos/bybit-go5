@@ -24,7 +24,18 @@ const (
 	SpotTradesCapabilityID = "binance.spot.trades.recent"
 	SpotBookCapabilityID   = "binance.spot.book.snapshot"
 	DefaultBaseURL         = "https://api.binance.com"
+	BinanceUSBaseURL       = "https://api.binance.us"
+	BinanceUSProviderID    = "binance.us"
 	maxCaptureBody         = 32 << 20 // 32 MiB je Antwort (02 F2)
+)
+
+// Capability-Suffixe: eine parametrisierte Adapter-Implementierung
+// bedient Binance.com und Binance.US ohne Copy-Paste und ohne
+// Cross-Imports zwischen Provider-Paketen (Plan §6 / 01-B2).
+const (
+	capabilitySuffixBars   = "spot.bars.pt1m"
+	capabilitySuffixTrades = "spot.trades.recent"
+	capabilitySuffixBook   = "spot.book.snapshot"
 )
 
 // Capture is the durable raw-body record of one HTTP response.
@@ -98,10 +109,22 @@ func captureClient(ctx context.Context) (*http.Client, *captureTransport) {
 }
 
 // Adapter is the configured Binance spot adapter. BaseURL is injectable
-// for httptest fixtures; production wiring uses DefaultBaseURL.
+// for httptest fixtures; production wiring uses DefaultBaseURL or
+// BinanceUSBaseURL. WHY ProviderID statt eigener Adapter-Typ: Binance.US
+// ist eine eigenständige Registry-Instanz mit eigener ID, eigenen
+// Capability-IDs und eigenem Ziel-Endpunkt — aber identischem
+// Offline-Vertrag; kein duplizierter Client, kein Provider-Cross-Import.
 type Adapter struct {
-	BaseURL string
-	Now     func() time.Time
+	BaseURL    string
+	ProviderID string
+	Now        func() time.Time
+}
+
+func (a *Adapter) providerID() string {
+	if strings.TrimSpace(a.ProviderID) != "" {
+		return strings.TrimSpace(a.ProviderID)
+	}
+	return "binance"
 }
 
 func (a *Adapter) base() string {
@@ -109,6 +132,23 @@ func (a *Adapter) base() string {
 		return DefaultBaseURL
 	}
 	return strings.TrimSuffix(a.BaseURL, "/")
+}
+
+// capabilityID bildet die stabile, providergebundene Capability-ID.
+// WHY: Serienbindung im Plan enthält Provider+Capability; identische
+// Börsensymbole bei binance und binance.us bleiben getrennt (§4.5).
+func (a *Adapter) capabilityID(suffix string) string {
+	return a.providerID() + "." + suffix
+}
+
+func (a *Adapter) barsCapabilityID() string   { return a.capabilityID(capabilitySuffixBars) }
+func (a *Adapter) tradesCapabilityID() string { return a.capabilityID(capabilitySuffixTrades) }
+func (a *Adapter) bookCapabilityID() string   { return a.capabilityID(capabilitySuffixBook) }
+
+// instrumentPrefix hält Instrument-IDs stabil und providergebunden;
+// "binance.us" wird zu "instr_binance_us_" (Punkt ist kein ID-Zeichen).
+func (a *Adapter) instrumentPrefix() string {
+	return "instr_" + strings.ReplaceAll(a.providerID(), ".", "_") + "_"
 }
 
 func (a *Adapter) now() time.Time {
@@ -137,7 +177,7 @@ func (a *Adapter) get(ctx context.Context, path string, q url.Values) (Capture, 
 		return tr.capture, nil, fmt.Errorf("capture incomplete: body exceeds %d bytes", maxCaptureBody)
 	}
 	if tr.capture.StatusCode == 429 || tr.capture.StatusCode == 418 {
-		fe := &app.FetchError{Message: fmt.Sprintf("binance rate limited (status %d)", tr.capture.StatusCode), Code: "RATE_LIMITED", Retryable: true}
+		fe := &app.FetchError{Message: fmt.Sprintf("%s rate limited (status %d)", a.providerID(), tr.capture.StatusCode), Code: "RATE_LIMITED", Retryable: true}
 		if ra := tr.capture.Header["Retry-After"]; ra != "" {
 			if d, derr := time.ParseDuration(ra + "s"); derr == nil {
 				fe.RetryAfter = d
@@ -146,10 +186,10 @@ func (a *Adapter) get(ctx context.Context, path string, q url.Values) (Capture, 
 		return tr.capture, nil, fe
 	}
 	if tr.capture.StatusCode >= 500 {
-		return tr.capture, nil, &app.FetchError{Message: fmt.Sprintf("binance unavailable (status %d)", tr.capture.StatusCode), Code: "PROVIDER_DOWN", Retryable: true}
+		return tr.capture, nil, &app.FetchError{Message: fmt.Sprintf("%s unavailable (status %d)", a.providerID(), tr.capture.StatusCode), Code: "PROVIDER_DOWN", Retryable: true}
 	}
 	if tr.capture.StatusCode != 200 {
-		return tr.capture, nil, &app.FetchError{Message: fmt.Sprintf("binance http %d: %s", tr.capture.StatusCode, truncate(string(tr.capture.Body), 200)), Code: "PROVIDER"}
+		return tr.capture, nil, &app.FetchError{Message: fmt.Sprintf("%s http %d: %s", a.providerID(), tr.capture.StatusCode, truncate(string(tr.capture.Body), 200)), Code: "PROVIDER"}
 	}
 	return tr.capture, tr.capture.Body, nil
 }

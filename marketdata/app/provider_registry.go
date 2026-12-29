@@ -151,6 +151,30 @@ func (r *ProviderRegistry) Descriptor(capabilityID string) (CapabilityDescriptor
 	return d, ok
 }
 
+// IsBoundSpotCapability prüft die Registry-Bindung statt eines
+// Provider-/Capability-ID-Präfixes (Plan §4.5: IDs sind opak). Damit
+// greift der begrenzte Backfill automatisch für jede registrierte
+// Bars-Capability mit Pipeline (bybit, binance, binance.us …), ohne
+// weitere hartkodierte Provider-Liste.
+func (r *ProviderRegistry) IsBoundSpotCapability(providerID, capabilityID string) bool {
+	d, ok := r.descriptors[capabilityID]
+	return ok && d.ProviderID == providerID && d.Family == "bars" && d.PipelineEnabled
+}
+
+// DefaultBarsCapability liefert die erste ausführbare Bars-Capability
+// eines Providers (stabile ID-Reihenfolge) für Bestandsfälle ohne
+// explizite Capability-Bindung.
+func (r *ProviderRegistry) DefaultBarsCapability(providerID string) (string, bool) {
+	var best string
+	found := false
+	for _, d := range r.descriptors {
+		if d.ProviderID == providerID && d.Family == "bars" && d.PipelineEnabled && (!found || d.CapabilityID < best) {
+			best, found = d.CapabilityID, true
+		}
+	}
+	return best, found
+}
+
 func (r *ProviderRegistry) envPresent(name string) bool {
 	if r.EnvPresent != nil {
 		return r.EnvPresent(name)

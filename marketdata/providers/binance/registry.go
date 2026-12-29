@@ -5,26 +5,28 @@ package binance
 // keine zweite Liste. pipelineEnabled nur für Bars (der verdrahtete
 // Fetch-Pfad); Trades/Book bleiben Adapter-Fähigkeiten ohne Pipeline.
 import (
+	"strings"
+
 	"github.com/DawnKosmos/bybit-go5/marketdata/app"
 )
 
 // ID implements app.ProviderAdapter.
-func (a *Adapter) ID() string { return "binance" }
+func (a *Adapter) ID() string { return a.providerID() }
 
 // Capabilities implements app.ProviderAdapter.
 func (a *Adapter) Capabilities() []app.CapabilityDescriptor {
-	rows := Inventory("")
+	rows := a.Inventory("")
 	out := make([]app.CapabilityDescriptor, 0, len(rows))
 	for _, r := range rows {
 		out = append(out, app.CapabilityDescriptor{
 			CapabilityID:    r.CapabilityID,
-			ProviderID:      "binance",
+			ProviderID:      a.providerID(),
 			Family:          descriptorFamily(r.CapabilityID),
 			Market:          r.Market,
 			Transport:       r.Transport,
 			Access:          "public",
 			Status:          r.Implementation,
-			PipelineEnabled: r.CapabilityID == SpotBarsCapabilityID,
+			PipelineEnabled: r.CapabilityID == a.barsCapabilityID(),
 			LiveStatus:      r.LiveStatus,
 			EvidenceID:      r.EvidenceID,
 			DocumentPath:    r.DocumentPath,
@@ -37,12 +39,12 @@ func (a *Adapter) Capabilities() []app.CapabilityDescriptor {
 }
 
 func descriptorFamily(capabilityID string) string {
-	switch capabilityID {
-	case SpotBarsCapabilityID:
+	switch {
+	case strings.HasSuffix(capabilityID, "."+capabilitySuffixBars):
 		return "bars"
-	case SpotTradesCapabilityID:
+	case strings.HasSuffix(capabilityID, "."+capabilitySuffixTrades):
 		return "trades"
-	case SpotBookCapabilityID:
+	case strings.HasSuffix(capabilityID, "."+capabilitySuffixBook):
 		return "book"
 	default:
 		return "market"
