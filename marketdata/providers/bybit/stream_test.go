@@ -2,7 +2,9 @@ package bybit
 
 import (
 	"errors"
+	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -108,5 +110,35 @@ func TestB1TradeFeedWireMessage(t *testing.T) {
 	added, err = feed.ApplyWireMessage([]byte(msg))
 	if err != nil || added != 0 {
 		t.Fatalf("wire replay added=%d err=%v", added, err)
+	}
+}
+
+// TestFeedConcurrentAccess is the -race regression cover for task 03:
+// writers (apply/replay), book snapshots and trade listings run
+// concurrently, as live stream + reconnect replay + readers do.
+func TestFeedConcurrentAccess(t *testing.T) {
+	book := NewOrderBookFeed("series_1")
+	trades := NewTradeFeed("series_1")
+	snap := domain.OrderBook{SeriesID: "series_1", Time: mustTime(1767225600000), UpdateID: 100, Seq: 10,
+		Bids: []domain.BookLevel{{Price: "100", Size: "1"}}, Asks: []domain.BookLevel{{Price: "101", Size: "1"}}}
+	if err := book.ApplySnapshot(snap); err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	for i := 0; i < 4; i++ {
+		wg.Add(1)
+		go func(n int) {
+			defer wg.Done()
+			for j := 0; j < 100; j++ {
+				_ = book.Snapshot()
+				_ = book.State()
+				_, _ = trades.Apply(trade(fmt.Sprintf("c%d-%d", n, j), 1767225600000, "100"))
+				_ = trades.Trades()
+			}
+		}(i)
+	}
+	wg.Wait()
+	if len(trades.Trades()) != 400 {
+		t.Fatalf("trades=%d want 400 unique concurrent applies", len(trades.Trades()))
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math/big"
 	"sort"
+	"sync"
 	"time"
 
 	"github.com/DawnKosmos/bybit-go5/marketdata/domain"
@@ -46,6 +47,11 @@ func (s BookState) String() string {
 // any jump means missed deltas, and a book built on missed deltas must
 // never be presented as current (E7: "Buch nach Sequenzbruch ungültig").
 type OrderBookFeed struct {
+	// WHY mu: the live loop, reconnect replay and Snapshot readers share
+	// one feed; unsynchronized map/state access races (task 03). The
+	// lock is never held across network operations — wire parsing in
+	// ApplyWireMessage happens before ApplySnapshot/ApplyDelta lock.
+	mu       sync.Mutex
 	seriesID string
 	state    BookState
 	updateID int64
@@ -59,7 +65,11 @@ func NewOrderBookFeed(seriesID string) *OrderBookFeed {
 	return &OrderBookFeed{seriesID: seriesID, bids: map[string]string{}, asks: map[string]string{}}
 }
 
-func (f *OrderBookFeed) State() BookState { return f.state }
+func (f *OrderBookFeed) State() BookState {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.state
+}
 
 func applyLevels(dst map[string]string, levels []domain.BookLevel) {
 	for _, lv := range levels {
@@ -74,6 +84,8 @@ func applyLevels(dst map[string]string, levels []domain.BookLevel) {
 // ApplySnapshot replaces the book and resyncs the feed (also the only
 // way out of BookResyncRequired — replay after a break, 06 B1).
 func (f *OrderBookFeed) ApplySnapshot(book domain.OrderBook) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if book.SeriesID != f.seriesID {
 		return fmt.Errorf("snapshot series %q != feed series %q", book.SeriesID, f.seriesID)
 	}
@@ -92,6 +104,8 @@ func (f *OrderBookFeed) ApplySnapshot(book domain.OrderBook) error {
 // idempotent no-ops (replay overlap); a gap flips the feed to
 // resync-required and refuses the delta.
 func (f *OrderBookFeed) ApplyDelta(book domain.OrderBook) (applied bool, err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if f.state != BookSynced {
 		return false, fmt.Errorf("%w: state %s", ErrBookResyncRequired, f.state)
 	}
@@ -143,6 +157,8 @@ func sortedLevels(m map[string]string, descending bool) []domain.BookLevel {
 
 // Snapshot returns the reduced book (bids desc, asks asc — wire order).
 func (f *OrderBookFeed) Snapshot() domain.OrderBook {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	return domain.OrderBook{SeriesID: f.seriesID, Time: f.lastTime, UpdateID: f.updateID,
 		Seq: f.seq, Bids: sortedLevels(f.bids, true), Asks: sortedLevels(f.asks, false)}
 }

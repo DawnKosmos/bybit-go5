@@ -301,14 +301,11 @@ type GetMarketOrderbookRequest struct {
 
 type GetMarketOrderbookResponse struct {
 	S string `json:"s"` // Symbol name
-	B []struct {
-		B0 string `json:"b[0]"` // Bid price
-		B1 string `json:"b[1]"` // Bid size
-	} `json:"b"`
-	A []struct {
-		A0 string `json:"a[0]"` // Ask price
-		A1 string `json:"a[1]"` // Ask size
-	} `json:"a"`
+	// WHY [][]string: the documented payload is [["price","size"],...];
+	// index pseudo-fields (b[0]/b[1]) cannot decode it. Fixed in the
+	// generator's isIndexedList (task 09); this file is regenerated.
+	B [][]string `json:"b"`
+	A [][]string `json:"a"`
 	Ts int64 `json:"ts"` // The timestamp (ms) that the system generates the data
 	U int64 `json:"u"` // Update ID, is always in sequence For contract, corresponds to `u` in the 500-level [WebSocket orderbook stream](https://bybit-exchange.github.io/docs/v5/websocket/public/orderbook) For spot, corresponds to `u` in the 200-level [WebSocket orderbook stream](https://bybit-exchange.github.io/docs/v5/websocket/public/orderbook)
 	Seq int64 `json:"seq"` // Cross sequence You can use this field to compare different levels orderbook data, and for the smaller seq, then it means the data is generated earlier.

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+	"sync"
 	"time"
 
 	"github.com/DawnKosmos/bybit-go5/marketdata/domain"
@@ -13,6 +14,10 @@ import (
 // WHY conflict is an error: same execId with different content is a
 // revision the snapshot layer must decide, never a silent overwrite.
 type TradeFeed struct {
+	// WHY mu: reconnect replay and Trades() readers share this map;
+	// unsynchronized access races (task 03). Lock held only for the
+	// in-memory dedupe check/insert, never across network reads.
+	mu       sync.Mutex
 	seriesID string
 	byExec   map[string]domain.Trade
 }
@@ -22,6 +27,8 @@ func NewTradeFeed(seriesID string) *TradeFeed {
 }
 
 func (f *TradeFeed) Apply(t domain.Trade) (isNew bool, err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if t.SeriesID != f.seriesID {
 		return false, fmt.Errorf("trade series %q != feed series %q", t.SeriesID, f.seriesID)
 	}
@@ -53,6 +60,8 @@ func (f *TradeFeed) Replay(batch []domain.Trade) (added int, err error) {
 }
 
 func (f *TradeFeed) Trades() []domain.Trade {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	out := make([]domain.Trade, 0, len(f.byExec))
 	for _, t := range f.byExec {
 		out = append(out, t)
