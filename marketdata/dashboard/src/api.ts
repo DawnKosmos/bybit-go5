@@ -70,9 +70,13 @@ export interface Selection {
   recipeVersion: number;
 }
 
+// WHY keine Provider-/Capability-Literale (Provider-Plan P2/§4.3):
+// die Auswahl wird beim Einstieg aus capabilities_list abgeleitet
+// (capabilitySelection.resolveSelection). Ein leerer Start ist
+// zulässig, bis das Inventar geladen ist.
 export const defaultSelection: Selection = {
-  providerId: 'bybit',
-  capabilityId: 'bybit.spot.bars.pt1m',
+  providerId: '',
+  capabilityId: '',
   seriesId: '',
   snapshotId: '',
   rangeStart: '2026-01-01T00:00:00Z',

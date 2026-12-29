@@ -7,8 +7,14 @@ export interface InstrumentRow {
   marketType?: 'crypto-spot' | 'forex-spot';
   baseAsset?: string; quoteAsset?: string; priceTick?: string; minOrderAmount?: string;
 }
+// WHY Inventar-Felder (Provider-Plan P2/§4.3): Capability-Auswahl zeigt
+// Status + disabledReason aus capabilities_list; bestehende Felder
+// bleiben kompatibel.
 export interface CapabilityRow {
   capabilityId: string; providerId: string; status: string; description?: string;
+  accessStatus?: string; disabledReason?: string;
+  family?: string; market?: string; transport?: string;
+  pipelineEnabled?: boolean; liveStatus?: string;
 }
 export interface JobRow {
   jobId: string; state: string; kind: string; version: number; created_at?: string;

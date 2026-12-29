@@ -4,10 +4,11 @@ import {
   adjustScrollTop, nextOpenId, rowElementId,
 } from '../components/infocard/accordion';
 import { InfoCard } from '../components/infocard/InfoCard';
-import type { CapabilityRow, InstrumentRow, ViewProps } from './types';
+
+import type { InstrumentRow, ViewProps } from './types';
+import { useCapabilitySelection } from './useCapabilitySelection';
 import type { MaintenanceReport } from './MaintenanceTypes';
 
-interface Caps { items: CapabilityRow[] }
 interface Inst { items: InstrumentRow[] }
 
 // Quellen und Märkte (05 + download-infokarte-plan §4): instrument list
@@ -20,10 +21,14 @@ export function SourcesView({ cfg, sel, patch }: ViewProps) {
   // 60s staleTime avoids repeating the live instruments call on quick
   // view remounts while capability changes still key and refetch normally.
   const opts = { stable: true, staleTime: 60_000 };
-  const caps = useOp<Caps>(cfg, sel, 'capabilities_list', {}, true, opts);
+  // WHY Inventar-Hook (P2): Providerliste und Capability-Auswahl kommen
+  // aus capabilities_list; der Providerwechsel setzt Capability/Serie/
+  // Snapshot konsistent zurück (§4.3/§4.5).
+  const capSel = useCapabilitySelection(cfg, sel, patch);
+  const caps = capSel.caps;
   const inst = useOp<Inst>(cfg, sel, 'instruments_list', {
-    capabilityId: sel.capabilityId, discoveryVersion: 'local',
-  }, Boolean(sel.capabilityId), opts);
+    providerId: sel.providerId, capabilityId: sel.capabilityId, discoveryVersion: 'local',
+  }, Boolean(sel.capabilityId) && !capSel.disabledReason, opts);
   const [search, setSearch] = useState('');
   const [openId, setOpenId] = useState('');
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -78,15 +83,26 @@ export function SourcesView({ cfg, sel, patch }: ViewProps) {
       <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
         <span className="md-label">Quellen</span>
         <StateBox query={caps} empty={!caps.data?.items.length} />
-        <select aria-label="capability" value={sel.capabilityId} onChange={(e) => patch({ capabilityId: e.target.value, seriesId: '' })}>
-          {(caps.data?.items ?? []).map((c) => (
-            <option key={c.capabilityId} value={c.capabilityId}>{c.capabilityId} · {c.status}</option>
+        <select aria-label="provider" value={sel.providerId} onChange={(e) => capSel.setProvider(e.target.value)}>
+          {capSel.rows.length === 0 && <option value={sel.providerId}>{sel.providerId || '—'}</option>}
+          {[...new Set(capSel.rows.map((c) => c.providerId))].map((p) => (
+            <option key={p} value={p}>{p}</option>
+          ))}
+        </select>
+        <select aria-label="capability" value={sel.capabilityId} onChange={(e) => patch({ capabilityId: e.target.value, seriesId: '', snapshotId: '' })}>
+          {capSel.providerCaps.map((c) => (
+            <option key={c.capabilityId} value={c.capabilityId}>
+              {c.capabilityId} · {c.status}{c.accessStatus ? ` · ${c.accessStatus}` : ''}
+            </option>
           ))}
         </select>
         <input aria-label="instrument-search" placeholder="Instrument filtern" value={search} onChange={(e) => setSearch(e.target.value)} />
       </div>
+      {/* WHY sichtbarer Sperrgrund (P2/§4.3): nicht ausführbare
+          Capabilities zeigen Access-/Pipeline-Grund, kein stiller Abruf. */}
+      {capSel.disabledReason && <div className="md-warn" role="alert">{capSel.disabledReason}</div>}
       <div className="md-label" style={{ textTransform: 'none' }}>
-        Liste: Spot-Instrumente (bybit) · Live-Abruf über Provider · Capability {sel.capabilityId}
+        Liste: {sel.providerId || '—'} · Live-Abruf über Provider · Capability {sel.capabilityId || '—'}
       </div>
       <StateBox query={inst} />
       {/* WHY custom non-virtualized list instead of DataTable: the open

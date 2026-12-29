@@ -2,6 +2,7 @@ import { QueryClient, useQuery } from '@tanstack/react-query';
 import * as Dialog from '@radix-ui/react-dialog';
 import { useEffect, useState } from 'react';
 import { call, defaultSelection, shouldRetryQuery, type DashboardConfig, type Selection } from './api';
+import { providerIds, resolveSelection, type CapabilityRow } from './capabilitySelection';
 import { AnalysisView, CurationView } from './views/Analysis';
 import { ChartView } from './views/Chart';
 import { CoverageView, JobsView } from './views/Coverage';
@@ -27,6 +28,21 @@ function Shell({ cfg }: { cfg: DashboardConfig }) {
   const [view, setView] = useState<ViewID>('sources');
   const [sel, setSel] = useState<Selection>({ ...defaultSelection, ...cfg.initialSelection });
   const [jobsOpen, setJobsOpen] = useState(false);
+  // WHY dynamisches Inventar (Provider-Plan P2): der Header-Provider
+  // kommt aus capabilities_list, nicht aus einem <option value="bybit">.
+  const caps = useQuery<{ items: CapabilityRow[] }>({
+    queryKey: ['header-capabilities', cfg.actorId],
+    queryFn: ({ signal }) => call(cfg, 'capabilities_list', {}, signal),
+  });
+  const capRows = caps.data?.items ?? [];
+  const effectiveSel = capRows.length > 0 ? resolveSelection(sel, capRows) : sel;
+  useEffect(() => {
+    if (capRows.length > 0 && (effectiveSel.providerId !== sel.providerId || effectiveSel.capabilityId !== sel.capabilityId)) {
+      setSel(effectiveSel);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [capRows, effectiveSel.providerId, effectiveSel.capabilityId]);
+  const providers = providerIds(capRows);
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const patch = (p: Partial<Selection>) => {
     // Parent change invalidates incompatible child selections (05).
@@ -43,7 +59,7 @@ function Shell({ cfg }: { cfg: DashboardConfig }) {
       return next;
     });
   };
-  const props: ViewProps = { cfg, sel, patch };
+  const props: ViewProps = { cfg, sel: effectiveSel, patch };
   // WHY poll only while the jobs bar is visible AND active jobs exist;
   // never poll chart/coverage views (05).
   const active = useQuery<{ items: { state: string }[] }>({
@@ -97,8 +113,10 @@ function Shell({ cfg }: { cfg: DashboardConfig }) {
           sel.rangeStart/End); the header carries nothing but the provider. */}
       <header className="md-top">
         <div className="md-top-row">
-          <select aria-label="provider" value={sel.providerId} onChange={(e) => patch({ providerId: e.target.value })}>
-            <option value="bybit">bybit</option>
+          <select aria-label="provider" value={effectiveSel.providerId}
+            onChange={(e) => patch({ providerId: e.target.value, capabilityId: '', seriesId: '', snapshotId: '' })}>
+            {providers.length === 0 && <option value={effectiveSel.providerId}>{effectiveSel.providerId || '—'}</option>}
+            {providers.map((p) => <option key={p} value={p}>{p}</option>)}
           </select>
         </div>
       </header>
