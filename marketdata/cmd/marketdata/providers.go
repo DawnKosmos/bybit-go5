@@ -12,6 +12,7 @@ import (
 	"github.com/DawnKosmos/bybit-go5/marketdata/app"
 	"github.com/DawnKosmos/bybit-go5/marketdata/providers/binance"
 	"github.com/DawnKosmos/bybit-go5/marketdata/providers/bybit"
+	"github.com/DawnKosmos/bybit-go5/marketdata/providers/dukascopy"
 	"github.com/DawnKosmos/bybit-go5/marketdata/providers/fred"
 	"github.com/DawnKosmos/bybit-go5/marketdata/providers/hydromancer"
 )
@@ -38,7 +39,7 @@ func registerProviders(enabledRaw string, envPresent func(string) bool) (*app.Pr
 	}
 	adapters := []app.ProviderAdapter{
 		bybitAdapter, binanceAdapter, binanceUSAdapter,
-		fred.NewAdapter(), hydromancer.NewAdapter(),
+		fred.NewAdapter(), hydromancer.NewAdapter(), dukascopy.NewAdapter(),
 	}
 	for _, a := range adapters {
 		if len(enabled) > 0 && !enabled[a.ID()] {
