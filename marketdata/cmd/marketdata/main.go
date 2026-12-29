@@ -60,12 +60,14 @@ func run() error {
 	defer st.Close()
 
 	// Seed the instruments the dashboard offers first (spot PT1M).
-	// WHY fixed local series ids: the series id binds provider/market/
-	// instrument/interval (02); symbols are display only.
+	// WHY ids instr_spot_<symbol>: the dashboard selection carries the
+	// instruments_list instrumentId verbatim as seriesId, and the Bybit
+	// adapter mints exactly that form — seeded ids must match it or the
+	// coverage/fetch path would look up an unknown series.
 	for _, s := range []struct{ id, sym string }{
-		{"series_btcusdt_spot_pt1m", "BTCUSDT"},
-		{"series_ethusdt_spot_pt1m", "ETHUSDT"},
-		{"series_solusdt_spot_pt1m", "SOLUSDT"},
+		{"instr_spot_BTCUSDT", "BTCUSDT"},
+		{"instr_spot_ETHUSDT", "ETHUSDT"},
+		{"instr_spot_SOLUSDT", "SOLUSDT"},
 	} {
 		if err := st.RegisterInstrument(s.id, s.sym, time.Now().UTC().AddDate(0, 0, -365)); err != nil {
 			log.Printf("seed instrument %s: %v (continuing)", s.id, err)
