@@ -1,5 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { DataTable, StateBox, useOp } from '../components/Common';
+import {
+  adjustScrollTop, nextOpenId, rowElementId,
+} from '../components/infocard/accordion';
 import { InfoCard } from '../components/infocard/InfoCard';
 import type { CapabilityRow, InstrumentRow, ViewProps } from './types';
 import type { MaintenanceReport } from './MaintenanceTypes';
@@ -23,14 +26,46 @@ export function SourcesView({ cfg, sel, patch }: ViewProps) {
   }, Boolean(sel.capabilityId), opts);
   const [search, setSearch] = useState('');
   const [openId, setOpenId] = useState('');
+  const scrollRef = useRef<HTMLDivElement>(null);
+  // WHY anchor ref: capture scrollTop and the clicked row's viewport top
+  // before state change, restore after commit so opening/closing/swapping
+  // a card never jumps the list scroll position.
+  const anchor = useRef<{ scrollTop: number; rowTop: number; id: string } | null>(null);
   // WHY reset on capability change: an open card belongs to the old
   // capability/series mapping and must not survive a parent switch.
   useEffect(() => { setOpenId(''); }, [sel.capabilityId]);
   const items = (inst.data?.items ?? []).filter((r) => r.symbol.toUpperCase().includes(search.toUpperCase()));
+  const captureAnchor = (instrumentId: string) => {
+    const box = scrollRef.current;
+    if (!box) return;
+    const row = document.getElementById(rowElementId(instrumentId));
+    const rowTop = row ? row.getBoundingClientRect().top - box.getBoundingClientRect().top : 0;
+    anchor.current = { scrollTop: box.scrollTop, rowTop, id: instrumentId };
+  };
+  useLayoutEffect(() => {
+    const box = scrollRef.current;
+    const a = anchor.current;
+    if (!box || !a) return;
+    anchor.current = null;
+    if (openId !== '' && openId === a.id) {
+      // WHY compensate row delta: if a previously open card above this row
+      // collapsed in the same toggle, keep the clicked row visually fixed.
+      const row = document.getElementById(rowElementId(a.id));
+      const afterTop = row ? row.getBoundingClientRect().top - box.getBoundingClientRect().top : a.rowTop;
+      box.scrollTop = adjustScrollTop(a.rowTop, afterTop, a.scrollTop);
+    } else {
+      box.scrollTop = a.scrollTop;
+    }
+  }, [openId]);
   const toggle = (r: InstrumentRow) => {
-    if (openId === r.instrumentId) { setOpenId(''); return; }
-    setOpenId(r.instrumentId);
-    patch({ seriesId: r.instrumentId });
+    captureAnchor(r.instrumentId);
+    const next = nextOpenId(openId, r.instrumentId);
+    setOpenId(next);
+    if (next) patch({ seriesId: r.instrumentId });
+  };
+  const closeCard = (instrumentId: string) => {
+    captureAnchor(instrumentId);
+    setOpenId('');
   };
   const head = (label: string, width: number) => (
     <div className="md-label" style={{ width, flexShrink: 0, padding: '6px 8px' }}>{label}</div>
@@ -55,9 +90,10 @@ export function SourcesView({ cfg, sel, patch }: ViewProps) {
           InfoCard is a variable-height accordion panel below its row; the
           fixed 32px virtualizer cannot host it (plan §4). */}
       <div
+        ref={scrollRef}
         className="tabular"
-        style={{ maxHeight: 560, overflow: 'auto', border: '1px solid var(--line)' }}
-        onKeyDown={(e) => { if (e.key === 'Escape' && openId) setOpenId(''); }}
+        style={{ maxHeight: 560, overflow: 'auto', border: '1px solid var(--line)', overflowAnchor: 'none' }}
+        onKeyDown={(e) => { if (e.key === 'Escape' && openId) closeCard(openId); }}
       >
         <div className="md-table" style={{ position: 'sticky', top: 0, zIndex: 1, background: 'var(--surface)' }}>
           <div style={{ display: 'flex' }}>
@@ -75,7 +111,10 @@ export function SourcesView({ cfg, sel, patch }: ViewProps) {
               {/* WHY row stays mounted: triggering the card must keep the
                   clicked button in place (focus/scroll) and expand below
                   it; only the single open panel mounts InfoCard data. */}
-              <div style={{ display: 'flex', alignItems: 'center', height: 34, borderBottom: '1px solid var(--line)' }}>
+              <div
+                id={rowElementId(r.instrumentId)}
+                style={{ display: 'flex', alignItems: 'center', height: 34, borderBottom: '1px solid var(--line)' }}
+              >
                 <div style={{ width: 220, flexShrink: 0, padding: '0 8px' }}>
                   <button
                     className="md-btn"
@@ -103,7 +142,7 @@ export function SourcesView({ cfg, sel, patch }: ViewProps) {
                         patch={patch}
                         instrument={r}
                         capabilityId={sel.capabilityId}
-                        onClose={() => setOpenId('')}
+                        onClose={() => closeCard(r.instrumentId)}
                       />
                     </div>
                   )}
