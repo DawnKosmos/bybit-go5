@@ -28,11 +28,15 @@ func operationCatalog() []Operation {
 
 	ops := []Operation{
 		{ID: "capabilities_list", Right: "read", Package: "A1", Implemented: true, Request: join(
-			optStr("providerId"), optStr("market"), optStr("family"), page)},
+			optStr("providerId"), optStr("capabilityId"), optStr("market"), optStr("family"), page)},
 		{ID: "instruments_list", Right: "read", Package: "A3", Implemented: true, Request: join(
-			reqStr("capabilityId"), reqStr("discoveryVersion"), optStr("search"), page)},
+			// WHY optStr providerId + capabilityId optional (Provider-Plan
+			// P1/P2): bestehende Clients senden capabilityId; das Dashboard
+			// sendet zusätzlich providerId. Beide sind im Registry-Modus
+			// zulässig und werden gegeneinander verifiziert.
+			reqStr("capabilityId"), optStr("providerId"), reqStr("discoveryVersion"), optStr("search"), page)},
 		{ID: "fields_list", Right: "read", Package: "A3", Implemented: true, Request: join(
-			reqStr("capabilityId"), optStr("discoveryVersion"), optStr("snapshotId"), optStr("seriesId"), page)},
+			reqStr("capabilityId"), optStr("providerId"), optStr("discoveryVersion"), optStr("snapshotId"), optStr("seriesId"), page)},
 		{ID: "coverage_get", Right: "read", Implemented: true, Package: "A3", Request: join(
 			seriesIDs, rangeReq, reqStr("discoveryVersion"), optStr("snapshotId"))},
 		{ID: "catalog_list", Right: "read", Package: "A2", Implemented: true, Request: join(
@@ -44,7 +48,11 @@ func operationCatalog() []Operation {
 		{ID: "availability_probe", Right: "probe", Package: "A4", Implemented: true, Request: join(
 			reqStr("capabilityId"), reqStr("instrumentId"), reqStr("discoveryVersion"), rangeReq, budget, idem)},
 		{ID: "fetch_plan", Right: "plan", Package: "A4", Implemented: true, Request: join(
-			seriesIDs, rangeReq, reqStr("discoveryVersion"), optStr("snapshotId"),
+			// WHY optStr providerId/capabilityId (Provider-Plan §4.5):
+			// explizite Bindung für Serien ohne persistierte Bindung;
+			// Pläne sind sonst legacy-Bybit für Altbestand.
+			seriesIDs, optStr("providerId"), optStr("capabilityId"),
+			rangeReq, reqStr("discoveryVersion"), optStr("snapshotId"),
 			enumField("mode", "history", "backfill", "live", "revalidate"), budget, optStr("reason"))},
 		{ID: "fetch_start", Right: "fetch", Package: "A4", Implemented: true, Request: join(
 			reqStr("planId"), reqStr("planHash"), idem)},

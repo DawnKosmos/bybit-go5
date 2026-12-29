@@ -1,5 +1,14 @@
 package app
 
+import "strings"
+
+// isBoundSpotCapability prüft die Capability-Bindung statt eines
+// Instrument-ID-Präfixes (Plan §4.5, WHY: IDs sind opak).
+func isBoundSpotCapability(capabilityID string) bool {
+	return strings.HasPrefix(capabilityID, "bybit.spot.bars.") ||
+		strings.HasPrefix(capabilityID, "binance.spot.bars.")
+}
+
 // Provider-Bindungsableitung für Pläne und abgeleitete Jobs
 // (Provider-Adapter-Plan P1/§4.5), aus plan.go ausgelagert
 // (Modularisieren statt kürzen, coding-best-practice §1):

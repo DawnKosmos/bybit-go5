@@ -158,8 +158,10 @@ func (a *Adapter) SpotInstruments() ([]app.InstrumentInfo, error) {
 	}
 	var ex struct {
 		Symbols []struct {
-			Symbol string `json:"symbol"`
-			Status string `json:"status"`
+			Symbol     string `json:"symbol"`
+			Status     string `json:"status"`
+			BaseAsset  string `json:"baseAsset"`
+			QuoteAsset string `json:"quoteAsset"`
 		} `json:"symbols"`
 	}
 	if err := json.Unmarshal(body, &ex); err != nil {
@@ -170,8 +172,17 @@ func (a *Adapter) SpotInstruments() ([]app.InstrumentInfo, error) {
 		out = append(out, app.InstrumentInfo{
 			InstrumentID: "instr_binance_" + it.Symbol,
 			Symbol:       it.Symbol,
+			// WHY Marktart + Basis-/Kurswährung (Provider-Plan P3):
+			// exchangeInfo liefert sie belegt; der Planner braucht die
+			// bestätigte Spot-Zuordnung für den begrenzten Backfill,
+			// das Dashboard für Quellen-/Kartenhinweise.
+			MarketType:   "crypto-spot",
+			BaseAsset:    it.BaseAsset,
+			QuoteAsset:   it.QuoteAsset,
 			Status:       it.Status,
 			Version:      1,
+			ProviderID:   "binance",
+			CapabilityID: SpotBarsCapabilityID,
 		})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Symbol < out[j].Symbol })

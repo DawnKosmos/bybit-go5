@@ -212,12 +212,15 @@ func (p *Planner) MakePlan(actor Actor, in PlanInput) (Plan, *domain.AppError) {
 		sp.Expected, sp.Observed, sp.Duplicates = rep.Expected, rep.Observed, rep.Duplicates
 		sp.Reusable = minuteRanges(times)
 		switch {
-		case !known && in.Mode == "backfill" && sp.Symbol != "" && sid == "instr_spot_"+sp.Symbol && strings.TrimSpace(in.Reason) != "":
-			// A confirmed user backfill may query unobserved slots in the
-			// chosen window. An unobserved slot is not evidence of a market gap.
+		case !known && in.Mode == "backfill" && sp.Symbol != "" && sp.CapabilityID != "" &&
+			isBoundSpotCapability(sp.CapabilityID) && strings.TrimSpace(in.Reason) != "":
+			// WHY Capability-/Provider-Bindung statt ID-Präfix (Plan §4.5):
+			// ein bestätigter Backfill darf nur für eine gebundene Spot-
+			// Bars-Capability laufen — für Binance wie für Bybit, ohne
+			// Semantik aus ID-Strings zu raten.
 			sp.Unclear = []domain.Range{in.Range}
 			sp.Fetch = domain.CheckSlots(in.Range, in.Range.Start, time.Time{}, times).Gaps
-			plan.Warnings = append(plan.Warnings, "Listing-Datum unbekannt. Bybit wird nur für noch nicht gespeicherte Minuten im gewählten Zeitraum abgefragt.")
+			plan.Warnings = append(plan.Warnings, "Listing-Datum unbekannt. "+sp.ProviderID+" wird nur für noch nicht gespeicherte Minuten im gewählten Zeitraum abgefragt.")
 		case !known:
 			sp.Unclear = []domain.Range{in.Range}
 			plan.Warnings = append(plan.Warnings, fmt.Sprintf("series %s: listing epoch unknown, interval unclear (probe offered, not auto-fetched)", sid))
