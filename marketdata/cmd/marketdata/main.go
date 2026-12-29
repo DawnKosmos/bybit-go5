@@ -8,11 +8,16 @@
 package main
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/DawnKosmos/bybit-go5/marketdata/app"
@@ -33,6 +38,46 @@ func envOr(key, def string) string {
 	return def
 }
 
+// validateLoopbackAddr accepts only numeric loopback literals with a
+// valid port. WHY numeric-only: a hostname ("localhost") resolves
+// through DNS/hosts and can be repointed; a wildcard or external IP
+// would expose the unauthenticated local actor model beyond this host
+// (task 02). The listener must fail closed at startup, not per request.
+func validateLoopbackAddr(addr string) error {
+	host, portStr, err := net.SplitHostPort(addr)
+	if err != nil {
+		return fmt.Errorf("invalid listen address %q: %w", addr, err)
+	}
+	ip := net.ParseIP(host)
+	if ip == nil {
+		return fmt.Errorf("listen host %q is not a numeric IP address; only loopback literals are allowed", host)
+	}
+	if !ip.IsLoopback() {
+		return fmt.Errorf("listen host %q is not a loopback address", host)
+	}
+	port, err := strconv.Atoi(portStr)
+	if err != nil || port < 1 || port > 65535 {
+		return fmt.Errorf("invalid listen port %q", portStr)
+	}
+	return nil
+}
+
+// resolveCSRFToken generates a fresh random token unless the operator
+// pins one via MARKETDATA_CSRF. WHY random default: the former fixed
+// "local-ui" default is predictable to anyone who can read the source,
+// which defeats the token as a CSRF barrier (task 02). The token is
+// served only inside the loopback dashboard page; never log it.
+func resolveCSRFToken(getenv func(string) string) (string, error) {
+	if v := strings.TrimSpace(getenv("MARKETDATA_CSRF")); v != "" {
+		return v, nil
+	}
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", fmt.Errorf("generate CSRF token: %w", err)
+	}
+	return hex.EncodeToString(b), nil
+}
+
 func main() {
 	if err := run(); err != nil {
 		log.Fatalf("marketdata: %v", err)
@@ -41,6 +86,9 @@ func main() {
 
 func run() error {
 	addr := envOr("MARKETDATA_ADDR", "127.0.0.1:8787")
+	if err := validateLoopbackAddr(addr); err != nil {
+		return err
+	}
 	dataDir := envOr("MARKETDATA_DATA_DIR", "")
 	if dataDir == "" {
 		home, err := os.UserHomeDir()
@@ -49,7 +97,10 @@ func run() error {
 		}
 		dataDir = filepath.Join(home, ".local", "state", "bybit-go5-marketdata")
 	}
-	csrf := envOr("MARKETDATA_CSRF", "local-ui")
+	csrf, err := resolveCSRFToken(os.Getenv)
+	if err != nil {
+		return err
+	}
 	if err := os.MkdirAll(dataDir, 0o700); err != nil {
 		return err
 	}
@@ -134,5 +185,17 @@ func run() error {
 	})
 
 	log.Printf("marketdata listening on http://%s/ui/ (data dir %s)", addr, dataDir)
-	return http.ListenAndServe(addr, mux)
+	// WHY explicit timeouts: ListenAndServe has none, so a slow-dripping
+	// client can pin connections indefinitely (Slowloris). WriteTimeout
+	// stays generous because chart/export computations run inside the
+	// request; fetch jobs themselves are asynchronous.
+	srv := &http.Server{
+		Addr:              addr,
+		Handler:           mux,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      120 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
+	return srv.ListenAndServe()
 }
