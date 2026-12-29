@@ -58,3 +58,31 @@ test('onProviderChange resets capability, series and snapshot', () => {
   assert.equal(next.seriesId, '');
   assert.equal(next.snapshotId, '');
 });
+
+// WHY volles Inventar (P4-P6 + Binance.US): sichert, dass alle sechs
+// Provider aus capabilities_list sichtbar sind, Binance.US eine eigene
+// ausführbare Bars-Capability hat und blocked-Einträge nie startfähig sind.
+test('full inventory lists all six providers and keeps blocked entries disabled', () => {
+  const full = [
+    ...rows,
+    {
+      capabilityId: 'binance.us.spot.bars.pt1m', providerId: 'binance.us',
+      status: 'offline-bedient', accessStatus: 'ready', family: 'bars', pipelineEnabled: true,
+    },
+    {
+      capabilityId: 'hydromancer.hyperliquid.bars.pt1s', providerId: 'hydromancer',
+      status: 'blocked', accessStatus: 'blocked',
+      disabledReason: 'Vertrag nicht primär verifiziert', family: 'bars', pipelineEnabled: false,
+    },
+    {
+      capabilityId: 'dukascopy.fx.ticks', providerId: 'dukascopy',
+      status: 'blocked', accessStatus: 'blocked',
+      disabledReason: 'Kostenbudget offen', family: 'ticks', pipelineEnabled: false,
+    },
+  ];
+  assert.deepEqual(providerIds(full), ['binance', 'binance.us', 'bybit', 'dukascopy', 'fred', 'hydromancer']);
+  assert.equal(onProviderChange(sel(), 'binance.us', full).capabilityId, 'binance.us.spot.bars.pt1m');
+  assert.equal(onProviderChange(sel(), 'binance.us', full).seriesId, '');
+  assert.match(capabilityDisabledReason(full[4]), /Vertrag/);
+  assert.match(capabilityDisabledReason(full[5]), /Kostenbudget/);
+});

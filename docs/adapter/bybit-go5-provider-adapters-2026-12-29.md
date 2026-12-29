@@ -237,3 +237,37 @@ Sebastian prüft diesen Plan (insbesondere §7 Entscheidungen, §3 Scope) und er
 - **P0 Quellen-Check (blockiert, nicht erfunden):** Die Primärquellenprüfung für FRED, Hydromancer und Dukascopy über `researcher` scheiterte an dessen Free-Nutzungslimit; direkter Webzugang des Maintainers ist je Overlay nicht gestattet. Deshalb werden in P4–P6 **nur belegbare** Verträge implementiert; nicht verifizierbare Endpunkte/Pfade werden als sichtbarer `blocked`-Eintrag ohne aktiven Client ausgewiesen (§4.5) — kein erfundenes API-Schema.
 - **P1 umgesetzt (lokal, grün):** `app.ProviderRegistry` + `CapabilityDescriptor`/`InventoryRow`, `capabilities_list` im Registry-Modus (HTTP/MCP-Paritätstest), Access-Gate (`access_required` mit Env-Namen, kein Netz), Provider-/Capability-Bindung an `InstrumentInfo` + additive DB-Migration (`instruments.provider_id/capability_id`), Planner-/Fetch-/Worker-Routing aus Plan-Bindung statt `"bybit"`-Literal, `FetcherFor`/`DiscoverFor` je Provider, Bybit- und Binance-Adapter über `app.ProviderAdapter` registriert, `MARKETDATA_PROVIDERS`-Filter, Secret-Redaction-Test. `go test ./...` grün; alle berührten Dateien ≤300 Zeilen.
 - **Nächster Schritt:** P2 Dashboard dynamisch aus `capabilities_list`, dann P3 Binance-E2E offline, P4–P6 mit markierten Vertragsblockern.
+
+---
+
+## 13. Abschlussstand 2026-12-30 (P0–P7 + Binance.US)
+
+Branch `dev/provider-adapters`, seriell von `dev/data-monster` @ `ebca5eb`.
+Lokale Commits: `04f9140` (P0/P1), `9980454` (P2), `6a89855` (P3),
+`a24f504` (P4 FRED), `600f0df` (Binance.US), `14da038` (P5 Hydromancer
+blocked), `5511330` (P6 Dukascopy blocked), Abschluss-Commit P7 Doku.
+
+| Provider | Registry-ID | Umsetzung | Zugang | Pipeline | Live |
+|---|---|---|---|---|---|
+| Bybit | `bybit` | bestehend, Registry-gebunden | public | Bars | B1-Belege |
+| Binance Spot | `binance` | B2 verdrahtet | public | Bars E2E | B2-PASS |
+| Binance.US | `binance.us` | parametrisierte zweite Instanz (kein Copy-Paste, kein Cross-Import) | public | Bars E2E isoliert | `NOT_RUN` (Parität nicht verifiziert) |
+| FRED | `fred` | `providers/fred`, 3 Capabilities | `FRED_API_KEY` (`access_required`) | Adapter-only (`macro`) | `NOT_RUN` |
+| Hydromancer | `hydromancer` | `blocked`, kein aktiver Client | `blocked` (Vertrag offen) | nein | `NOT_RUN` |
+| Dukascopy | `dukascopy` | `blocked`, kein aktiver Client / keine Kostenanfrage | `blocked` (Vertrag/Kosten offen) | nein | `NOT_RUN` |
+
+- **Vertragsblocker (§4.5, nicht erfunden):** Die Primärquellenprüfung
+  über `researcher` blieb in dieser Sitzung blockiert (`Free usage limit
+  reached` / Web-Suchwerkzeuge nicht verfügbar). FRED ist auf die lokal
+  belegten round-one-Primärquellen und Offline-Fixtures gestützt; die
+  exakte Schema-/Limit-Prüfung bleibt offen. Hydromancer und Dukascopy
+  sind mit konkret benannten fehlenden Vertragsdetails als `blocked`
+  sichtbar, ohne aktiven Client.
+- **Dashboard:** Provider-/Capability-Auswahl kommt ausschließlich aus
+  `capabilities_list`; alle sechs Provider erscheinen, `binance.us` mit
+  eigener Bars-Capability, `fred` mit `access_required`, Hydromancer/
+  Dukascopy mit `blocked` und Grund. Kein `bybit`-Default im Frontend.
+- **Bybit-Region (belegter Befund):** `api.bybit.com` liefert aus dem
+  US-VPN-Exit (`ipinfo.io/country=US`) HTTP 403 mit CloudFront-Geo-Block;
+  `statusFailure` zeigt Status + Body statt decode-Fehler. Keine Umgehung,
+  keine Positivliste ohne Primärquellenprüfung (siehe Abschlussbericht).
