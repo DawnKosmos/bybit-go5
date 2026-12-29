@@ -81,6 +81,11 @@ func operationCatalog() []Operation {
 		{ID: "export_start", Right: "export", Package: "A5", Implemented: true, Request: join(
 			reqStr("planId"), reqStr("planHash"), idem)},
 		{ID: "artifact_get", Right: "read", Package: "A5", Implemented: true, Request: join(reqStr("artifactId"))},
+		// WHY these two ops: download-infokarte-plan §6 Phase 1 adds the
+		// only read surface the infocard needs beyond existing ops —
+		// snapshot list per series and CAS bytes for a finished export.
+		{ID: "snapshots_list", Right: "read", Package: "A5", Implemented: true, Request: join(reqStr("seriesId"))},
+		{ID: "artifact_download", Right: "read", Package: "A5", Implemented: true, Request: join(reqStr("artifactId"))},
 		{ID: "storage_get", Right: "read", Package: "A2", Implemented: true, Request: join(optStr("objectKind"), page)},
 		{ID: "delete_preview", Right: "plan", Implemented: true, Package: "A2", Request: join(
 			FieldSpec{Name: "objectIds", Type: "array", Required: true, MinItems: 1, MaxItems: 100},

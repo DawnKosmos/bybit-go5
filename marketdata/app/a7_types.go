@@ -86,4 +86,14 @@ type CoverageInterval struct {
 	Evidence []string       `json:"evidenceIds"`
 	Local    bool           `json:"local"`
 	Remote   string         `json:"remoteStatus"` // NOT_RUN: no online probe in plan/start (03)
+	// Slot accounting per 09-handoff-contract line 40: expected/observed
+	// slots and ratio, or a reason when the listing epoch is unknown.
+	// WHY explicit denominatorOk: an unknown denominator must never
+	// paint the infocard bar red or green (plan §4.1).
+	ExpectedSlots int    `json:"expectedSlots"`
+	ObservedSlots int    `json:"observedSlots"`
+	Duplicates    int    `json:"duplicates"`
+	DenominatorOk bool   `json:"denominatorOk"`
+	Coverage      string `json:"coverage,omitempty"`
+	Reason        string `json:"reason,omitempty"`
 }

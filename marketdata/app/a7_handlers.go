@@ -37,6 +37,22 @@ func (s *Service) handleCoverage(actor Actor, params map[string]any) (any, *doma
 		for _, t := range times {
 			ci.Evidence = append(ci.Evidence, fmt.Sprintf("%s@%s", sid, domain.FormatUTC(t)))
 		}
+		// WHY CheckSlots with zero listing when unknown: it returns
+		// denominatorOk=false plus the reason (no gaps, no quote), so
+		// the infocard stays neutral instead of inventing slots.
+		listing, _ := s.Coverage.ListingStart(sid)
+		rep := domain.CheckSlots(r, listing, time.Time{}, times)
+		ci.ExpectedSlots = rep.Expected
+		ci.ObservedSlots = rep.Observed
+		ci.Duplicates = rep.Duplicates
+		ci.DenominatorOk = rep.DenominatorOK
+		ci.Reason = rep.Reason
+		if rep.Coverage != nil {
+			ci.Coverage = *rep.Coverage
+		}
+		if len(rep.Gaps) > 0 {
+			ci.Gaps = rep.Gaps
+		}
 		out.Items = append(out.Items, ci)
 	}
 	return out, nil

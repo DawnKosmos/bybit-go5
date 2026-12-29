@@ -63,6 +63,20 @@ func (s *Service) dispatchA7(env Envelope, reqID string, op Operation, actor Act
 		}
 		env.Result = res
 		return true, env, nil
+	case "snapshots_list":
+		res, aerr := s.handleSnapshotsList(actor, params)
+		if aerr != nil {
+			return true, env, withReqID(aerr, reqID)
+		}
+		env.Result = res
+		return true, env, nil
+	case "artifact_download":
+		res, aerr := s.handleArtifactDownload(actor, params)
+		if aerr != nil {
+			return true, env, withReqID(aerr, reqID)
+		}
+		env.Result = res
+		return true, env, nil
 	case "fetch_plan":
 		res, aerr := s.handleFetchPlan(actor, params)
 		if aerr != nil {

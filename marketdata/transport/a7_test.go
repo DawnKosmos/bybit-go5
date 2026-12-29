@@ -24,9 +24,10 @@ func TestA7AllOperationsParityHTTPMCP(t *testing.T) {
 	svc := testService()
 	actor := fullActor()
 	all := svc.Registry.All()
-	// 03 table + 09 recipe operations = 37 IDs (A0 note said 38 by mistake).
-	if len(all) != 37 {
-		t.Fatalf("registry=%d want 37 (03+09)", len(all))
+	// 03 table + 09 recipe operations = 37 IDs plus snapshots_list and
+	// artifact_download from download-infokarte-plan §6 Phase 1 = 39.
+	if len(all) != 39 {
+		t.Fatalf("registry=%d want 39 (03+09+download-infokarte phase 1)", len(all))
 	}
 	for _, op := range all {
 		if !op.Implemented {

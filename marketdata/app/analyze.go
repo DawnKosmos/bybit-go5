@@ -19,6 +19,22 @@ type SnapshotPort interface {
 	SnapshotExists(snapshotID string) bool
 	ListingStart(seriesID string) (time.Time, bool)
 	RawFields(snapshotID string) ([]FieldInfo, error)
+	// ListSnapshots enumerates snapshots that hold bar objects for a
+	// series, newest first (download-infokarte-plan §5 step 2).
+	ListSnapshots(seriesID string) ([]SnapshotInfo, error)
+}
+
+// SnapshotInfo is the metadata of one logical snapshot for a series.
+// WHY no bar rows: the infocard resolves "Datenstand" and export pinning
+// from manifest/bar_object metadata only; reading Parquet for every
+// snapshot would blow the read budget (plan §4.1/§5).
+type SnapshotInfo struct {
+	SnapshotID     string `json:"snapshotId"`
+	CreatedAt      string `json:"createdAt"`
+	Start          string `json:"start,omitempty"`
+	End            string `json:"end,omitempty"`
+	BarObjectCount int    `json:"barObjectCount"`
+	Bytes          int64  `json:"bytes"`
 }
 
 // ArtifactStore persists rendered export bytes content-addressed.
