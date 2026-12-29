@@ -39,6 +39,13 @@ In StockBar.tsx, gates.ts und InfoActions.tsx denselben konkreten Grund für Anz
 - Während laufender Abfrage Symbol und Fenster wechseln. Die neue Karte darf keine verspäteten Ergebnisse übernehmen.
 - Go-Tests im Modul, Dashboard-Build und Frontendtests ausführen. Anschließend den Klickpfad im eingebetteten Dashboard einschließlich Download prüfen. Simulierte und echte Providerantworten im Ergebnis kennzeichnen.
 
+## Abnahme-Stand (2026-12-30, Umsetzung auf dev/data-monster)
+
+- §§1–3 umgesetzt und lokal committet (`dd605a9`, `8600c76`, `fd383c0`): Abschnittszustände mit Wiederholung/Veraltet-Sperre und „Teilweise geprüft“; strukturierte Feldzähler (`fieldId`, `missingCount`, `nullCount`, `observedRows`) auch bei 0 Zeilen; getrennte Listing-Evidenz (`confirmed|missing_listing|not_registered|read_error`) mit bestätigtem Umfang auch ohne Nenner; einheitliche Freigabe-Gründe in Anzeige und Gates; leere Listing-Spalte in der Liste ausgeblendet, Quellenhinweis einmal in der Karte.
+- Belege: `go test ./...` in `marketdata/` grün (alle Pakete inkl. acceptance), Dashboard-Tests 28/28 grün, `npm run build` grün; alle berührten Dateien ≤300 Zeilen (Modularisierung: `coverage.ts`, `presence.ts`, `SectionStatus.tsx`, `exportflow.ts`, `ActionSections.tsx`, `actiongates.ts`, `coverage_handlers.go`).
+- Live-Pfad (neues Binary, leerer Datenstand): Dashboard `/ui/` 200; `coverage_get` für unbekannte Serie liefert `listingState:"not_registered"` mit eigenem Grund — simuliert/lokal belegt.
+- **Echt-Provider-Abnahme offen (Geo-Block):** `instruments_list` gegen Bybit antwortet vom hiesigen Egress mit `403` (Amazon CloudFront, „block access from your country“). Die Meldung zeigt jetzt Status + Grund (`PROVIDER_DOWN … status 403 … CloudFront …`) statt eines verdeckten Decode-Fehlers. Die Live-Fälle aus §4 (frischer ADAUSDT-Abruf mit 60 Minuten, Download lesbarer Datei) sind erst mit Egress in erlaubter Region prüfbar; simulierte Fälle laufen über die acceptance-Suite.
+
 ## Referenzen
 
 [Bybit-Instrumente](https://bybit-exchange.github.io/docs/v5/market/instrument) · [Bybit-Kline](https://bybit-exchange.github.io/docs/v5/market/kline) · [Dashboard-Vertrag](05-dashboard.md) · [Download- und Bestandsregeln](download-infokarte-plan.md)
