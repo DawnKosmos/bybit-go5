@@ -100,11 +100,15 @@ func operationCatalog() []Operation {
 			reqStr("seriesId"), reqStr("profile"), rangeReq,
 			optStr("providerId"), optStr("capabilityId"), optStr("profileParams"),
 			optArr("fieldIds"), optStr("discoveryVersion"))},
+		// WHY kein budget-Parameter: Profilladen kennt keine selbst
+		// gesetzte Obergrenze; der Worker checkpointet Seiten im
+		// Parquet-Katalog, ein Abbruch setzt daran fort (Lernbeispiel
+		// docs/round-two/keine-selbstgesetzten-budgets.md).
 		{ID: "profile_load", Right: "fetch", Package: "A5", Implemented: true, Request: join(
 			reqStr("seriesId"), reqStr("profile"), rangeReq,
 			enumField("strategy", "missing", "full"), idem,
 			optStr("providerId"), optStr("capabilityId"), optStr("profileParams"),
-			optArr("fieldIds"), optObj("budget"), optStr("discoveryVersion"))},
+			optArr("fieldIds"), optStr("discoveryVersion"))},
 		{ID: "storage_get", Right: "read", Package: "A2", Implemented: true, Request: join(optStr("objectKind"), page)},
 		{ID: "delete_preview", Right: "plan", Implemented: true, Package: "A2", Request: join(
 			FieldSpec{Name: "objectIds", Type: "array", Required: true, MinItems: 1, MaxItems: 100},

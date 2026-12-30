@@ -45,10 +45,11 @@ func (s *Service) handleProfileLoad(actor Actor, params map[string]any) (any, *d
 	if err := s.checkOfferedFields(target, fields); err != "" {
 		return nil, domain.InvalidInput("fieldIds", err)
 	}
-	budget := paramBudget(params)
-	if budget.MaxRequests <= 0 || budget.MaxBytes <= 0 {
-		budget = Budget{MaxRequests: 100, MaxBytes: 536870912}
-	}
+	// WHY keine selbst gesetzte Obergrenze: der Worker publiziert und
+	// checkpointet jede Provider-Seite einzeln im Parquet-Katalog; nach
+	// Abbruch oder Crash liest profile_load den Katalog und holt nur die
+	// verbleibenden Daten (§4). Eine künstliche Budgetschranke würde dem
+	// Nutzer unnötige manuelle Zeitraumzerlegung aufbürden.
 	lockKey := target.Key() + "|" + domain.FormatUTC(r.Start) + "|" + domain.FormatUTC(r.End) + "|" + strategy
 	s.profileLoadMu.Lock()
 	if s.profileLoads == nil {
@@ -81,7 +82,7 @@ func (s *Service) handleProfileLoad(actor Actor, params map[string]any) (any, *d
 	// WHY Re-Validierung des Ziels vor dem Provider-Abruf: wechselt der
 	// Zielstand zwischen Lesen und Start, wird der Abruf verworfen statt
 	// auf einen veralteten Bestand zu publizieren (§4.3).
-	fetchJob, fetchErr := s.runProfileFetch(actor, target, r, work, strategy, budget, idem, stock)
+	fetchJob, fetchErr := s.runProfileFetch(actor, target, r, work, strategy, idem)
 	if fetchErr != nil {
 		return nil, fetchErr
 	}

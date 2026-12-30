@@ -82,7 +82,6 @@ func stockParams(profile, strategy string, startMin, endMin int) map[string]any 
 	if strategy != "" {
 		p["strategy"] = strategy
 		p["idempotencyKey"] = "idem_" + domain.NewID("load")
-		p["budget"] = map[string]any{"maxRequests": 100, "maxBytes": 536870912}
 		p["fieldIds"] = []any{"openTime", "seriesId", "open", "high", "low", "close", "volume", "turnover"}
 	}
 	return p

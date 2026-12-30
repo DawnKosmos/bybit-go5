@@ -9,10 +9,20 @@ package app
 
 import (
 	"context"
+	"math"
 	"time"
 
 	"github.com/DawnKosmos/bybit-go5/marketdata/domain"
 )
+
+// unboundedProfileBudget keeps the 03 planner/job contract positive
+// without imposing a self-chosen cap on infocard loads. WHY: every fetched
+// page is published and checkpointed in the Parquet catalog; remaining
+// work is derived from that catalog on the next load, so no manual range
+// splitting or artificial LIMIT is needed (plan §4).
+func unboundedProfileBudget() Budget {
+	return Budget{MaxRequests: math.MaxInt64 / 4, MaxBytes: math.MaxInt64 / 4}
+}
 
 type targetCoverage struct {
 	Coverage CoveragePort
@@ -42,8 +52,9 @@ func (t targetCoverage) InstrumentBinding(seriesID string) (string, string, bool
 }
 
 func (s *Service) runProfileFetch(actor Actor, target ProfileTarget, r domain.Range, work []domain.Range,
-	strategy string, budget Budget, idem string, stock ProfileStockResult,
+	strategy string, idem string,
 ) (Job, *domain.AppError) {
+	budget := unboundedProfileBudget()
 	if len(work) == 0 {
 		return Job{State: JobSucceeded}, nil
 	}
@@ -77,10 +88,9 @@ func (s *Service) runProfileFetch(actor Actor, target ProfileTarget, r domain.Ra
 		plan.EstRequests += (m + PageMinutes - 1) / PageMinutes
 	}
 	plan.EstBytes = plan.EstRows * EstimatedBytesPerRow
-	plan.Feasible = plan.EstRequests <= budget.MaxRequests && plan.EstBytes <= budget.MaxBytes
-	if !plan.Feasible {
-		return Job{}, &domain.AppError{Code: domain.ErrLimit, Message: "Abruf überschreitet das Budget — Zeitraum aufteilen"}
-	}
+	// WHY plan.Feasible bleibt vom Planner gesetzt: für Profilladen gibt
+	// es keine selbst gesetzte Request-/Byte-Schranke mehr; echte
+	// Anbieterfehler (429/Timeout) bleiben über den Worker-Retry sichtbar.
 	plan.Hash = planHash(plan)
 	if err := s.Jobs.SavePlan(plan); err != nil {
 		return Job{}, &domain.AppError{Code: domain.ErrStorageBlocked, Message: err.Error(), Retryable: true}

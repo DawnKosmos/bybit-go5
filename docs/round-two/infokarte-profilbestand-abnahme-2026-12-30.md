@@ -30,6 +30,10 @@ Die Karte nutzt ausschließlich `profile_stock_get` für Balken und Feldbelegung
 - Eingebundene Karte über lokalen Loopback-Server durchgespielt: `/ui/` liefert das neue Bundle mit beiden Aktionen; `fields_list` liefert Turnover; `profile_stock_get` liefert `empty` mit konkretem Listing-Grund; `profile_load` mit unbestimmter Sollmenge failt closed als `INVALID_INPUT` mit Ursache.
 - Reproduzierbare Testbestände decken ab: A=10/B=6/C=0 und Unabhängigkeit, 4 Zeilen + 2 Turnover-Werte nachladen ohne zweiten Provider-Abruf, wiederholter Vollabruf ohne Duplikate, Teilauswahl/angrenzender Zeitraum erhalten, Schreibfehler und fehlgeschlagener Abruf erhalten alten Bestand, nicht lesbares Artefakt sperrt Aktionen, Doppelstart gesperrt, Null vs. leer vs. fehlende Spalte vs. leerer Bestand.
 
+## Nachtrag · Keine selbst gesetzte Budgetgrenze (30.12.2026)
+
+Die zunächst gesetzte 100-Request-/512-MiB-Schranke wurde entfernt (`app/profile_fetch.go`, `app/profile_load.go`, `app/operations.go`, `InfoActions.tsx`). `profile_load` akzeptiert keinen `budget`-Parameter mehr; der Worker publiziert und checkpointet jede Provider-Seite im Parquet-Katalog, und ein erneuter Lauf lädt ausschließlich die verbleibenden Daten nach. Belege: `TestProfileLoadHasNoSelfImposedRequestBudget` (108 Seiten ohne `LIMIT`) und `TestProfileLoadResumesRemainingPagesFromCatalogAfterAbort` (Abbruch nach 2/3 Seiten → Fortsetzung holt genau 1 Seite). Reflexion und Grundsatz: [`keine-selbstgesetzten-budgets.md`](keine-selbstgesetzten-budgets.md).
+
 ## Verbleibende Einschränkungen
 
 - Echte Provider-Live-Abnahme bleibt offen: `api.bybit.com` liefert vom aktuellen Egress CloudFront 403 (historisch). Alle obigen Lade- und Bestandsnachweise stammen aus simulierten Anbieter- und echten CAS-/SQLite-/Parquet-/CSV-Tests.

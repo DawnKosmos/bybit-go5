@@ -1,3 +1,8 @@
+// HISTORISCH (2026-12-30): nicht mehr von der Infokarte verwendet.
+// WHY kein „Budget überschritten — Zeitraum aufteilen" mehr: Profilladen
+// hat keine selbst gesetzte Schranke; der Worker checkpointet Seiten im
+// Parquet-Katalog und setzt nach Abbruch an den restlichen Daten fort
+// (docs/round-two/keine-selbstgesetzten-budgets.md).
 import { formatBytes } from './file';
 import { formatGaps } from './coverage';
 import type { FetchPlanResp, PreviewResp } from './types';

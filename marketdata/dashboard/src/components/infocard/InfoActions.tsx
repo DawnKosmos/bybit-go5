@@ -78,7 +78,6 @@ export function InfoActions(props: InfoActionsProps) {
         ...(profileParams ? { profileParams } : {}),
         range, fieldIds: selected, strategy,
         idempotencyKey: `ui_${crypto.randomUUID()}`,
-        budget: { maxRequests: 100, maxBytes: 536870912 },
       });
       if (!current(gen, myKey)) return;
       setJob({ jobId: j.jobId, strategy, state: j.state, error: j.error });
