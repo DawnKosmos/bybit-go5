@@ -250,12 +250,15 @@ func (s *Store) PinsForObject(hash string) ([]string, error) {
 	return out, rows.Err()
 }
 
-// ObjectBytes returns the logical byte size registered in CAS.
-func (s *Store) ObjectBytes(hash string) (int64, error) {
+// ObjectBytes returns the logical byte size registered in CAS and
+// whether the object exists. WHY the bool (Befund B5): a missing hash
+// previously returned (0, nil), letting delete_preview emit a valid
+// 0-byte plan for an invented object ID instead of NOT_FOUND.
+func (s *Store) ObjectBytes(hash string) (int64, bool, error) {
 	var n int64
 	err := s.DB.QueryRow(`SELECT nbytes FROM objects WHERE hash=?`, hash).Scan(&n)
 	if err == sql.ErrNoRows {
-		return 0, nil
+		return 0, false, nil
 	}
-	return n, err
+	return n, err == nil, err
 }

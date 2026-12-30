@@ -152,9 +152,15 @@ func (s *Service) handleDeletePreview(actor Actor, params map[string]any) (any, 
 		if expected[id] != 1 {
 			plan.Blocked = append(plan.Blocked, id+":version-mismatch")
 		}
-		nbytes, err := s.DeletePlans.ObjectBytes(id)
+		// WHY existence check (Befund B5): an invented object ID must
+		// fail closed with NOT_FOUND, not yield a plausible 0-byte
+		// deletion plan with "Blockiert: keine".
+		nbytes, exists, err := s.DeletePlans.ObjectBytes(id)
 		if err != nil {
 			return nil, &domain.AppError{Code: domain.ErrStorageBlocked, Message: err.Error(), Retryable: true}
+		}
+		if !exists {
+			return nil, &domain.AppError{Code: domain.ErrNotFound, Message: "object not found: " + id}
 		}
 		plan.LogicalBytes += nbytes
 		if len(plan.Blocked) == 0 {

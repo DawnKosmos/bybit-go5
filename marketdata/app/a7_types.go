@@ -60,7 +60,11 @@ type DeletePlanPort interface {
 	ChildrenOf(id string) ([]string, error)
 	ActivePins(snapshotID string) ([]string, error)
 	PinsForObject(hash string) ([]string, error)
-	ObjectBytes(hash string) (int64, error)
+	// ObjectBytes reports CAS size and whether the hash exists. WHY a
+	// bool instead of 0/nil: ObjectBytes previously returned (0, nil)
+	// for unknown hashes, so delete_preview happily produced a 0-byte
+	// plan for invented IDs (Befund B5) instead of failing closed.
+	ObjectBytes(hash string) (int64, bool, error)
 }
 
 type MaintenanceReport struct {

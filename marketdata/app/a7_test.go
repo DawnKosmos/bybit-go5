@@ -164,6 +164,14 @@ func TestDeletePreviewBlockedAndConfirmGated(t *testing.T) {
 	if aerr == nil || aerr.Code != domain.ErrInvalidState {
 		t.Fatalf("approval replay must fail: %+v", aerr)
 	}
+	// WHY B5 regression: an invented object ID must fail closed with
+	// NOT_FOUND instead of producing a 0-byte "Blockiert: keine" plan.
+	_, aerr = r.dispatch("delete_preview", map[string]any{
+		"objectIds": []any{"artifact_missing_test"}, "expectedVersions": []any{1.0},
+	})
+	if aerr == nil || aerr.Code != domain.ErrNotFound {
+		t.Fatalf("invented object ID must be rejected with NOT_FOUND: %+v", aerr)
+	}
 	// Active pin blocks deletion in preview.
 	if err := r.store.PinSnapshot("snap_a7", "reader-1"); err != nil {
 		t.Fatal(err)
