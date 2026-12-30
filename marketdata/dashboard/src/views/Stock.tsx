@@ -1,28 +1,34 @@
 import { useState } from 'react';
 import { call } from '../api';
 import { DataTable, StateBox, useOp } from '../components/Common';
+import { catalogItems, storageTotals, type CatalogData, type StorageData } from './storage';
 import type { CatalogRow, DeletePlanData, ViewProps } from './types';
-
-interface StorageData { items: CatalogRow[]; rawBytes?: number; derivedBytes?: number; sharedBytes?: number }
 
 // Bestand und Qualität (05): hierarchy raw → events → features →
 // datasets, sizes/hashes/dependencies; finding links into chart/curation.
+// WHY two operations (Befund B2): storage_get answers only the totals
+// card {logicalBytes, objects, reserveBytes} (app.StorageResult) and
+// has no items; the object rows come from catalog_list. Reading
+// items/length off the storage answer crashed this view to a white
+// screen — the regression is pinned in tests/storage.test.mjs.
 export function StockView({ cfg, sel, onNavigate }: ViewProps & { onNavigate: (v: string) => void }) {
   const store = useOp<StorageData>(cfg, sel, 'storage_get', {});
+  const catalog = useOp<CatalogData>(cfg, sel, 'catalog_list', {});
+  const totals = storageTotals(store.data);
+  const items = catalogItems(catalog.data);
   return (
     <div style={{ display: 'grid', gap: 12 }}>
       <div className="md-label">Bestandshierarchie · Roh → Events → Features → Datasets</div>
-      <div style={{ display: 'flex', gap: 12 }} className="tabular">
-        <span>Roh {(store.data?.rawBytes ?? 0).toLocaleString('de-DE')} B</span>
-        <span>Abgeleitet {(store.data?.derivedBytes ?? 0).toLocaleString('de-DE')} B</span>
-        <span>Geteilt {(store.data?.sharedBytes ?? 0).toLocaleString('de-DE')} B</span>
+      <div style={{ display: 'flex', gap: 12 }} className="tabular" role="status" aria-label="Speichersummen">
+        <span>Logisch {totals.logicalBytes.toLocaleString('de-DE')} B</span>
+        <span>Objekte {totals.objects.toLocaleString('de-DE')}</span>
+        <span>Reserve {totals.reserveBytes.toLocaleString('de-DE')} B</span>
       </div>
-      <StateBox query={store} empty={!store.data?.items.length} />
-      <DataTable<CatalogRow> rows={store.data?.items ?? []} columns={[
-        { key: 'kind', header: 'Ebene', render: (r) => r.objectKind ?? '—' },
-        { key: 'hash', header: 'Hash', render: (r) => r.hash ?? r.artifactId ?? '—', width: 260 },
-        { key: 'series', header: 'Serie', render: (r) => r.seriesId ?? '—' },
-        { key: 'bytes', header: 'Bytes', render: (r) => r.nbytes ?? '—' },
+      <StateBox query={catalog} empty={!items.length} />
+      <DataTable<CatalogRow> rows={items} columns={[
+        { key: 'kind', header: 'Ebene', render: (r) => r.kind ?? '—' },
+        { key: 'hash', header: 'Hash', render: (r) => r.hash ?? '—', width: 260 },
+        { key: 'bytes', header: 'Bytes', render: (r) => r.bytes ?? '—' },
         { key: 'op', header: 'Befund', render: () => (
           <span style={{ display: 'inline-flex', gap: 4 }}>
             <button className="md-btn" onClick={() => onNavigate('chart')}>Chart</button>

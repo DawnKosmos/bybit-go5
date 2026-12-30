@@ -20,8 +20,11 @@ export interface JobRow {
   jobId: string; state: string; kind: string; version: number; created_at?: string;
   checkpoint?: string; error?: string;
 }
+// WHY backend shape (app.ObjectInfo json: hash/bytes/kind): the former
+// objectKind/nbytes fields never existed in storage_get/catalog_list
+// answers, so the stock table rendered '—' everywhere (Befund B2).
 export interface CatalogRow {
-  hash?: string; artifactId?: string; objectKind?: string; seriesId?: string; nbytes?: number;
+  hash?: string; bytes?: number; kind?: string;
 }
 export interface QualityRow {
   seriesId: string; metricId: string; metricVersion: number; value: string | number | null;
