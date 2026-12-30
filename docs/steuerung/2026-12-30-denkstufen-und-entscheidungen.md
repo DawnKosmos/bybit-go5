@@ -56,3 +56,10 @@ Zweck: Jede Denkstufe dieser Arbeitsfolge einzeln festhalten — Auslöser (Seba
 - **STT-Normalisierung:** „Webpause" → Webbrowser / Web-Oberfläche; „Nicht MCPs, was der MVP können soll" → Sollkatalog aus den Plänen zuerst als **MVP-Fähigkeit**, daraus erst die MCP-Bedienung ableiten.
 - **Korrigiertes Vorgehen:** eigener Plan `docs/steuerung/2026-12-30-live-testplan-mcp-und-browser.md`: (1) Soll-MVP aus allen Plänen + Ansagen, (2) echter MCP-Client-Lauf gegen laufenden Server in Echtzeit, (3) echter Browser-Lauf durch Dashboard in Echtzeit, je mit Beleg. Bestehende Code-Tests bleiben Ergänzung, **nicht** Ersatz.
 - **WHY:** Ein grünes `go test` beweist nicht, dass ein Mensch oder Agent die Oberfläche zur Laufzeit wirklich bedienen kann; genau diese Lücke sollte der Auftrag schließen.
+
+## Denkstufe 6 — Localhost-only festgeschrieben (Sebastian, 30.12.)
+
+- **Ansage:** „Wenn ich hier unser Go-Zeug im Browser laufen haben will, dann möchte ich das auf Localhost und zwar so, dass da niemand rankommt."
+- **Entscheidung:** Verbindliche Betriebsvorgabe, **keine externe Veröffentlichung** des Go-Dienstes, Dashboards oder eines künftigen MCP-Endpunkts. Kein Code nötig — `validateLoopbackAddr` (`main.go:40–61`) + `TestValidateLoopbackAddr` + `start-dashboard.sh` setzen das bereits fail-closed um; laufender Prozess lauscht nur `127.0.0.1:8787`.
+- **Artefakte:** `docs/localhost-only-vorgabe.md` (kanonisch), Verweis in `docs/round-two/01-architektur.md`.
+- **WHY:** Die Vorgabe war bisher nur implizit in Codetests und Audit-Katalog verstreut; Sebastian will sie ausdrücklich festgeschrieben haben, damit ein späterer Aufbau nicht versehentlich „nach außen" interprets wird.
