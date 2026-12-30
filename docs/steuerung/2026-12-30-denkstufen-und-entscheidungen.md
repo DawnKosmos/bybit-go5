@@ -48,3 +48,11 @@ Zweck: Jede Denkstufe dieser Arbeitsfolge einzeln festhalten — Auslöser (Seba
 | E3 | Live-Abnahme `NOT_RUN` (CloudFront-403, kein GO für Live) | R5 |
 | E4 | 13 Operationen ohne Dashboard-Eintrag (`NICHT_IN_UI`) | R6 (Entscheid: UI nachziehen oder MCP-only dokumentieren) |
 | E5 | FRED/Hydromancer/Dukascopy ohne Zugang/Vertrag nur `access_required`/`blocked` | R5/R7 |
+
+## Korrektur 2026-12-30 (Sebastian) — falsch verstandener Testauftrag
+
+- **Was ich getan habe:** Go-Unit-/Paket-Tests (`go test ./...`, `npm test`) und einen Start-Screenshot als „alle Tests" gewertet.
+- **Was Sebastian meinte:** „Ich habe nicht gemeint, du sollst alle Code-Tests laufen lassen, sondern du sollst selber **via MCP alle Funktionen in Echtzeit testen**. Vorher sollst du einen Plan machen, was aufgrund der ganzen Sachen, die in den Plänen stehen, **was der MVP können soll** (nicht MCPs aus der Luft greifen). Und du sollst ihn dann zur Laufzeit alles ausprobieren. Und dasselbe sollst du auch **via Webbrowser im Dashboard** machen."
+- **STT-Normalisierung:** „Webpause" → Webbrowser / Web-Oberfläche; „Nicht MCPs, was der MVP können soll" → Sollkatalog aus den Plänen zuerst als **MVP-Fähigkeit**, daraus erst die MCP-Bedienung ableiten.
+- **Korrigiertes Vorgehen:** eigener Plan `docs/steuerung/2026-12-30-live-testplan-mcp-und-browser.md`: (1) Soll-MVP aus allen Plänen + Ansagen, (2) echter MCP-Client-Lauf gegen laufenden Server in Echtzeit, (3) echter Browser-Lauf durch Dashboard in Echtzeit, je mit Beleg. Bestehende Code-Tests bleiben Ergänzung, **nicht** Ersatz.
+- **WHY:** Ein grünes `go test` beweist nicht, dass ein Mensch oder Agent die Oberfläche zur Laufzeit wirklich bedienen kann; genau diese Lücke sollte der Auftrag schließen.
