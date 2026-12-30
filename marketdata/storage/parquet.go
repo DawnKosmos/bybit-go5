@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"math/big"
@@ -181,6 +182,13 @@ func WriteBarsParquet(w io.Writer, bars []domain.Bar) error {
 		}
 	}
 	return pw.Close()
+}
+
+// ReadBarsParquetBytes reads a complete verified bar Parquet artifact.
+// WHY thin wrapper: callers holding CAS bytes need the same decoder as
+// file-based roundtrip tests, without duplicating reader setup.
+func ReadBarsParquetBytes(data []byte) ([]domain.Bar, error) {
+	return ReadBarsParquet(bytes.NewReader(data), int64(len(data)))
 }
 
 // ReadBarsParquet reads bars written by WriteBarsParquet (roundtrip).

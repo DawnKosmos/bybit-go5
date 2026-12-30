@@ -1,69 +1,91 @@
 import { ContextHelp } from '../ContextHelp';
-import { fieldLogicalName, type FieldInfo } from './model';
-import type { PresenceEntry } from './presence';
+import {
+  fieldOccupancyText,
+  type OfferedFields,
+  type ProfileStockResult,
+} from './profile';
+import { KLINE_SOURCE, turnoverHelp } from './productKnowledge';
 import { SkeletonLine } from './Skeleton';
 
-// Felddefinition und tatsächliche Belegung getrennt anzeigen (plan
-// §4.1): definition comes from fields_list (provider catalog), presence
-// from quality_get per resolved snapshot. No proof renders as
-// "unbekannt" instead of inventing a reason.
+// Gemeinsame Feldliste: Auswahl, Belegung, Einheit und kontextbezogene
+// Hilfe an einem Ort (plan §3). WHY die Auswahl ist dieselbe wie die
+// Ladeauswahl: kein getrennter Export-Zustand, keine stille Auslassung.
 export function FieldPresence({
-  fields, presence, hasData, loading, error, sourceLabel, noRows,
+  offered, selected, toggleField, stock, loading, error, locked, marketType, baseAsset, quoteAsset,
 }: {
-  fields: FieldInfo[];
-  presence: PresenceEntry[];
-  hasData: boolean;
+  offered: OfferedFields;
+  selected: string[];
+  toggleField: (name: string) => void;
+  stock?: ProfileStockResult;
   loading: boolean;
   error?: string;
-  // WHY sourceLabel/noRows (Fixplan §1): Feldkatalog-leer nennt die
-  // Quelle statt einer generischen Meldung; "Messung ohne Zeilen" steht
-  // genau einmal für den Abschnitt, nicht je Feld.
-  sourceLabel?: string;
-  noRows?: boolean;
+  locked: boolean;
+  marketType?: string;
+  baseAsset?: string;
+  quoteAsset?: string;
 }) {
   return (
     <div style={{ display: 'grid', gap: 4 }}>
-      <span className="md-context-row" style={{ display: 'inline-flex' }}><span className="md-label">Felddefinition und Belegung</span><ContextHelp topic="Felddefinition und Belegung">Der Feldkatalog beschreibt, was die Quelle liefern kann. Die Belegung zählt Werte im ausgewählten Datenstand. Ein Volumen von 0 ist ein Messwert. Ein fehlender Wert lässt die gehandelte Menge offen.</ContextHelp></span>
-      {loading && fields.length === 0 && (
+      <span className="md-context-row" style={{ display: 'inline-flex' }}>
+        <span className="md-label">Feldauswahl und Belegung</span>
+        <ContextHelp topic="Feldauswahl und Belegung">Die Liste zeigt nur Felder, die das Produkt anbietet. Die Belegung zählt gültige Werte im Verhältnis zu vorhandenen eindeutigen Datensätzen des gewählten Profils; 0 ist ein gültiger Wert. Ein gesperrtes Feld nennt den Grund der Profilbeschränkung.</ContextHelp>
+      </span>
+      {loading && <div className="md-label" role="status">Belegung wird geprüft …</div>}
+      {loading && offered.available.length === 0 && (
         <div style={{ display: 'grid', gap: 4 }} aria-busy="true">
-          {/* WHY three skeleton rows: roughly the catalog size, so the
-              accordion opens with visible structure and no blank area. */}
           <SkeletonLine width="45%" />
           <SkeletonLine width="55%" />
           <SkeletonLine width="40%" />
         </div>
       )}
-      {loading && <div className="md-label" role="status">Belegung wird geladen …</div>}
       {error && <div className="md-err" role="alert">Feld-Belegung: {error}</div>}
-      {/* WHY einmal je Abschnitt: ohne gewählten Stand keine Feldwerte
-          erfinden — die Felddefinitionen bleiben lesbar (Fixplan §1). */}
-      {!loading && !error && !hasData && fields.length > 0 && (
-        <div className="md-warn" role="status">Noch keine Daten gespeichert — Belegung unbekannt.</div>
+      {stock?.status === 'unavailable' && !error && (
+        <div className="md-err" role="alert">Feld-Belegung nicht lesbar: {stock.reason ?? 'Quelle nicht verfügbar'}</div>
       )}
-      {!loading && !error && noRows && (
-        <div className="md-warn" role="status">Keine auswertbaren Zeilen im gewählten Stand.</div>
-      )}
-      <div style={{ display: 'grid', gap: 2 }}>
-        {fields.map((f) => {
-          const name = fieldLogicalName(f.fieldId);
-          const p = presence.find((x) => x.field === name);
-          const tone = p?.state === 'missing' ? 'md-err'
-            : p?.state === 'present' ? '' : 'md-warn';
+      <div style={{ display: 'grid', gap: 3 }}>
+        {offered.available.map((name) => {
+          const st = stock?.fields.find((f) => f.field === name);
+          const blocked = offered.blocked.find((b) => b.field === name);
+          const unit = offered.units[name];
+          const tone = blocked ? 'md-warn'
+            : st?.state === 'missing_values' || st?.state === 'unavailable' ? 'md-err'
+              : st?.state === 'missing_column' || st?.state === 'empty' ? 'md-warn' : '';
           return (
-            <div key={f.fieldId} style={{ display: 'flex', gap: 8, alignItems: 'baseline', flexWrap: 'wrap' }}>
-              <span className="md-value tabular" style={{ minWidth: 84 }}>{name}</span>
-              <span className="md-label" style={{ textTransform: 'none' }}>
-                {f.unit} · {f.status} · {f.path}
+            <div key={name} style={{ display: 'flex', gap: 8, alignItems: 'baseline', flexWrap: 'wrap' }}>
+              <label style={{ minWidth: 92 }}>
+                <input
+                  type="checkbox"
+                  checked={selected.includes(name)}
+                  disabled={locked || Boolean(blocked) || name === 'openTime' || name === 'seriesId'}
+                  onChange={() => toggleField(name)}
+                />{' '}
+                <span className="md-value tabular">{name}</span>
+              </label>
+              {unit && <span className="md-label" style={{ textTransform: 'none' }}>Einheit: {unit}</span>}
+              {name === 'turnover' && (
+                <span className="md-context-row" style={{ display: 'inline-flex' }}>
+                  <ContextHelp topic="Umsatz (turnover) · Quelle Bybit V5 Get Kline">
+                    {turnoverHelp(marketType, baseAsset, quoteAsset)}{' '}
+                    <a href={KLINE_SOURCE.url} target="_blank" rel="noreferrer">{KLINE_SOURCE.label}</a>
+                  </ContextHelp>
+                </span>
+              )}
+              {name !== 'turnover' && offered.help[name] && (
+                <span className="md-context-row" style={{ display: 'inline-flex' }}>
+                  <ContextHelp topic={`Feld ${name}`}>{offered.help[name]}</ContextHelp>
+                </span>
+              )}
+              <span className={tone}>
+                {blocked ? `Gesperrt: ${blocked.reason}` : loading ? 'Belegung wird geprüft …' : fieldOccupancyText(st)}
               </span>
-              {/* WHY fallback 'unbekannt': der Abschnitts-Hinweis oben sagt
-                  bereits "Noch keine Daten gespeichert" einmal (Fixplan §1);
-                  je Feld steht nur der Zustand, kein wiederholter Satz. */}
-              <span className={tone}>Belegung: {p?.text ?? 'unbekannt'}</span>
+              {!blocked && st?.reason && (st.state === 'unavailable' || st.state === 'missing_values') && (
+                <span className="md-label" style={{ textTransform: 'none' }}>{st.reason}</span>
+              )}
             </div>
           );
         })}
-        {fields.length === 0 && !loading && !error && (
-          <div className="md-warn">Quelle meldet keine Felddefinitionen{sourceLabel ? ` (${sourceLabel})` : ''} — Belegung unbekannt.</div>
+        {offered.available.length === 0 && !loading && (
+          <div className="md-warn">Der Adapter meldet keine Felddefinitionen — keine Felder angeboten.</div>
         )}
       </div>
     </div>

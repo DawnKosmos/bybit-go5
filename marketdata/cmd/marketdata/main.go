@@ -132,6 +132,7 @@ func run() error {
 	svc.Catalog = st
 	svc.Snapshot = st
 	svc.Artifacts = st
+	svc.ProfileStock = st
 	svc.ExportPlans = st
 	svc.CuratePlans = st
 	svc.Recipes = st

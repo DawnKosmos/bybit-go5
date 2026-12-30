@@ -1,3 +1,8 @@
+// HISTORISCH (2026-12-30, infokarte-profilbestand §3): diese Datei und
+// DEFAULT_FIELDS werden von der Infokarte nicht mehr verwendet; Feldangebot,
+// Auswahl und Lade-Gates kommen aus ./profile.ts (Adapter + Profilregeln).
+// WHY erhalten statt gelöscht: andere Prüfungen (tests/gates.test.mjs)
+// beziehen sich auf ./gates.ts; kein stiller Rückbau der anderen Ansichten.
 // Reine Ableitungen der InfoCard-Aktionen (Signaturen + Gates),
 // aus InfoActions.tsx ausgelagert (Modularisieren statt kürzen):
 // diese Funktionen sind zustandslos und deterministisch testbar,

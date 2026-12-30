@@ -2,6 +2,7 @@ package app
 
 import (
 	"io"
+	"sync"
 	"time"
 
 	"github.com/DawnKosmos/bybit-go5/marketdata/compute"
@@ -29,6 +30,10 @@ type Service struct {
 	Snapshot      SnapshotPort // optional A5 snapshot reads
 	Artifacts     ArtifactStore
 	ExportPlans   ExportPlanStore
+	// ProfileStock ist der dauerhafte Ziel→Artefakt-Index der
+	// Instrumentkarte (infokarte-profilbestand §1). Nil ⇒ stock/load
+	// fail-closed, kein stiller Fallback auf den Parquet-Katalog.
+	ProfileStock  ProfileStockPort
 	CuratePlans   CuratePlanStore // optional A6; nil fails curate ops closed
 	Recipes       RecipeStore     // optional A6; nil fails recipe ops closed
 	ParquetWriter func(w io.Writer, bars []domain.Bar) error
@@ -38,6 +43,11 @@ type Service struct {
 	DeletePlans   DeletePlanPort                                                // optional A7; nil fails delete ops closed
 	Maintenance   MaintenancePort                                               // optional A7; nil fails maintenance_report closed
 	OperatorCheck func(operatorID, planID, planHash string, now time.Time) bool // 09 R3: independent operator channel
+	// WHY Doppelstart-Sperre je Ziel: zwei parallele Ladeaktionen für
+	// denselben TargetKey/Zeitraum würden denselben Bestand konkurrierend
+	// veröffentlichen (plan §4.4).
+	profileLoadMu sync.Mutex
+	profileLoads  map[string]bool
 }
 
 func NewService(clock Clock) *Service {
@@ -76,6 +86,7 @@ var mutatingOps = map[string]bool{
 	"job_pause": true, "job_resume": true, "job_cancel": true,
 	"curate_preview": true, "curate_start": true,
 	"export_preview": true, "export_start": true,
+	"profile_load": true,
 	"delete_preview": true, "delete_confirm": true,
 	"recipe_preview": true, "recipe_save": true, "recipe_run": true,
 	"maintenance_report": true,

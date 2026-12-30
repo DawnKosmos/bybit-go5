@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 
@@ -83,6 +84,12 @@ func WriteMLParquet(w io.Writer, examples []compute.MLExample) error {
 		}
 	}
 	return pw.Close()
+}
+
+// ReadMLParquetBytes reads a complete verified ML Parquet artifact.
+// WHY thin wrapper: targeted profile reads share the exact A6 decoder.
+func ReadMLParquetBytes(data []byte) ([]compute.MLExample, error) {
+	return ReadMLParquet(bytes.NewReader(data), int64(len(data)))
 }
 
 // ReadMLParquet is the roundtrip reader for WriteMLParquet (tests/A6).

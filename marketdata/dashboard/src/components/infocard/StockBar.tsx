@@ -1,43 +1,64 @@
 import { ContextHelp } from '../ContextHelp';
-import { type CoverageItem } from './model';
-import { coverageDisplay } from './coverage';
+import { profileStockDisplay, type ProfileStockResult } from './profile';
 import { SkeletonLine } from './Skeleton';
 
-// Bestand bar per plan §4/§4.1: green = confirmed present slots, red =
-// confirmed gaps, hatched neutral = unknown denominator (never red or
-// green). Counts and gap list come verbatim from coverage_get via
-// coverageDisplay so UI numbers match the API.
-// WHY loading branch: keeps the section height stable and visible while
-// coverage_get is in flight, instead of flashing "unknown" (hatched).
-export function StockBar({ item, loading, error }: { item?: CoverageItem; loading?: boolean; error?: string }) {
-  // WHY error before the hatched unknown bar: a failed coverage_get must
-  // read as a visible failure, never as a neutral placeholder bar that
-  // looks like "no data" (2026-12-29 dashboard feedback).
-  if (error) {
-    return (
-      <div style={{ display: 'grid', gap: 4 }}>
-        <span className="md-context-row" style={{ display: 'inline-flex' }}><span className="md-label">Bestand im Zeitraum</span><ContextHelp topic="Bestand im Zeitraum">Der Balken zeigt lokal gespeicherte Minuten. Rot markiert bestätigte Lücken, Grün belegte Minuten. Bei Schraffur ist offen, wie viele Minuten zu erwarten sind. Ob Bybit weitere Daten liefert, zeigt erst der Abruf.</ContextHelp></span>
-        <div className="md-err" role="alert">Bestand nicht lesbar: {error}</div>
-      </div>
-    );
-  }
+// Bestandsbalken für den gewählten Profilstand (plan §2): grün = belegte
+// Slots, rot = bestätigte Lücken, schraffiert = unbekannte Sollmenge.
+// WHY der aktive Profilname steht am Balken: derselbe Balken bezieht sich
+// ausschließlich auf das gewählte Ziel, nie auf Rohdaten oder andere Profile.
+const HELP = 'Der Balken zeigt den gespeicherten Bestand des gewählten Profils im gewählten Zeitraum. Grün sind belegte Datensätze, rot bestätigte Lücken. Bei Schraffur ist die Sollmenge nicht belegt und wird nicht geraten.';
+
+export function StockBar({
+  stock, profile, loading, stale,
+}: {
+  stock?: ProfileStockResult;
+  profile: string;
+  loading?: boolean;
+  stale?: boolean;
+}) {
+  const label = (
+    <span className="md-context-row" style={{ display: 'inline-flex' }}>
+      <span className="md-label">Bestand im Profil {profile}</span>
+      <ContextHelp topic="Bestand im gewählten Profil">{HELP}</ContextHelp>
+    </span>
+  );
   if (loading) {
     return (
-      <div style={{ display: 'grid', gap: 4 }} aria-busy="true">
-        <span className="md-context-row" style={{ display: 'inline-flex' }}><span className="md-label">Bestand im Zeitraum</span><ContextHelp topic="Bestand im Zeitraum">Der Balken zeigt lokal gespeicherte Minuten. Rot markiert bestätigte Lücken, Grün belegte Minuten. Bei Schraffur ist offen, wie viele Minuten zu erwarten sind. Ob Bybit weitere Daten liefert, zeigt erst der Abruf.</ContextHelp></span>
+      <div style={{ display: 'grid', gap: 4 }} aria-busy="true" role="status">
+        {label}
+        <div className="md-label">Bestand wird geprüft …</div>
         <SkeletonLine height={18} />
         <SkeletonLine width="60%" />
       </div>
     );
   }
-  const d = coverageDisplay(item);
+  // WHY Lesefehler vor jedem Balken: eine nicht lesbare Quelle ist kein
+  // Nullbestand und keine unbekannte Sollmenge (plan §2).
+  if (stock?.status === 'unavailable') {
+    return (
+      <div style={{ display: 'grid', gap: 4 }} role="alert">
+        {label}
+        <div className="md-err">Bestand nicht lesbar: {stock.reason ?? 'Quelle nicht verfügbar'}</div>
+      </div>
+    );
+  }
+  if (!stock) {
+    return (
+      <div style={{ display: 'grid', gap: 4 }} role="alert">
+        {label}
+        <div className="md-err">Bestand nicht geprüft — Aktionen bleiben gesperrt.</div>
+      </div>
+    );
+  }
+  const d = profileStockDisplay(stock);
   return (
     <div style={{ display: 'grid', gap: 4 }}>
-      <span className="md-context-row" style={{ display: 'inline-flex' }}><span className="md-label">Bestand im Zeitraum</span><ContextHelp topic="Bestand im Zeitraum">Der Balken zeigt lokal gespeicherte Minuten. Rot markiert bestätigte Lücken, Grün belegte Minuten. Bei Schraffur ist offen, wie viele Minuten zu erwarten sind. Ob Bybit weitere Daten liefert, zeigt erst der Abruf.</ContextHelp></span>
+      {label}
+      {stale && <div className="md-warn" role="alert">Angezeigter Bestand ist veraltet — Aktualisierung fehlgeschlagen; Aktionen bleiben gesperrt.</div>}
       <div
         role="img"
-        aria-label={`Bestand: ${d.summary}`}
-        title={d.summary}
+        aria-label={`Bestand Profil ${profile}: ${d.headline}`}
+        title={d.headline}
         style={{
           display: 'flex', height: 18, border: '1px solid var(--line)',
           overflow: 'hidden', background: 'var(--surface)',
@@ -55,11 +76,9 @@ export function StockBar({ item, loading, error }: { item?: CoverageItem; loadin
           />
         ))}
       </div>
-      <div className={`tabular ${d.known ? '' : 'md-warn'}`} style={{ fontSize: 12 }}>
-        {d.summary}
-        {d.known && (item?.duplicates ?? 0) > 0 && (
-          <span className="md-err"> · {item?.duplicates} doppelte Slot(s) erkannt</span>
-        )}
+      <div className={`tabular ${d.kind === 'unknown' ? 'md-warn' : ''}`} style={{ fontSize: 12 }}>
+        {d.headline} · {d.detail}
+        {stock.duplicates > 0 && <span className="md-err"> · {stock.duplicates} überlappende Zeilen zusammengeführt</span>}
       </div>
       {d.gapsText && (
         <div className="md-label tabular" style={{ textTransform: 'none', wordBreak: 'break-word' }}>

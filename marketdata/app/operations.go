@@ -94,6 +94,17 @@ func operationCatalog() []Operation {
 		// snapshot list per series and CAS bytes for a finished export.
 		{ID: "snapshots_list", Right: "read", Package: "A5", Implemented: true, Request: join(reqStr("seriesId"))},
 		{ID: "artifact_download", Right: "read", Package: "A5", Implemented: true, Request: join(reqStr("artifactId"))},
+		// WHY infokarte-profilbestand §§1/4: target-bound stock read and
+		// the single two-strategy load operation (missing|full).
+		{ID: "profile_stock_get", Right: "read", Package: "A5", Implemented: true, Request: join(
+			reqStr("seriesId"), reqStr("profile"), rangeReq,
+			optStr("providerId"), optStr("capabilityId"), optStr("profileParams"),
+			optArr("fieldIds"), optStr("discoveryVersion"))},
+		{ID: "profile_load", Right: "fetch", Package: "A5", Implemented: true, Request: join(
+			reqStr("seriesId"), reqStr("profile"), rangeReq,
+			enumField("strategy", "missing", "full"), idem,
+			optStr("providerId"), optStr("capabilityId"), optStr("profileParams"),
+			optArr("fieldIds"), optObj("budget"), optStr("discoveryVersion"))},
 		{ID: "storage_get", Right: "read", Package: "A2", Implemented: true, Request: join(optStr("objectKind"), page)},
 		{ID: "delete_preview", Right: "plan", Implemented: true, Package: "A2", Request: join(
 			FieldSpec{Name: "objectIds", Type: "array", Required: true, MinItems: 1, MaxItems: 100},

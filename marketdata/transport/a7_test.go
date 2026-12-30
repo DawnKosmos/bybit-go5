@@ -25,9 +25,12 @@ func TestA7AllOperationsParityHTTPMCP(t *testing.T) {
 	actor := fullActor()
 	all := svc.Registry.All()
 	// 03 table + 09 recipe operations = 37 IDs plus snapshots_list and
-	// artifact_download from download-infokarte-plan §6 Phase 1 = 39.
-	if len(all) != 39 {
-		t.Fatalf("registry=%d want 39 (03+09+download-infokarte phase 1)", len(all))
+	// artifact_download from download-infokarte-plan §6 Phase 1 = 39,
+	// plus profile_stock_get and profile_load from infokarte-profilbestand
+	// §1/§4 = 41. WHY: neue Lese-/Ladeoperationen sind Teil des
+	// genehmigten Vertrags, nicht regressiver Zuwachs.
+	if len(all) != 41 {
+		t.Fatalf("registry=%d want 41 (03+09+download-infokarte+profilbestand)", len(all))
 	}
 	for _, op := range all {
 		if !op.Implemented {

@@ -1,5 +1,5 @@
-import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useMemo, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { call, type DashboardConfig, type Selection } from '../../api';
 import type { InstrumentRow } from '../../views/types';
 import { UtcRangePicker } from '../Common';
@@ -7,14 +7,13 @@ import { ContextHelp } from '../ContextHelp';
 import { FieldPresence } from './FieldPresence';
 import { InfoActions } from './InfoActions';
 import { StockBar } from './StockBar';
-import { SectionStatus, buildSectionRows } from './SectionStatus';
 import { errLabel } from './file';
+import type { FieldInfo, RangeParam } from './model';
 import {
-  assetLabel, fieldLogicalName, outsideWindowBounds, resolveSnapshots,
-  type CoverageItem, type FieldInfo, type QualityRow, type SnapshotInfo,
-} from './model';
-import { aggregatePresence } from './presence';
-import { formatUtc } from './coverage';
+  effectiveSelectedFields, offeredProfileFields, profileSelectionKey, PROFILES,
+  type ProfileStockResult,
+} from './profile';
+import { KLINE_SOURCE, productKnowledge } from './productKnowledge';
 
 export interface InfoCardProps {
   cfg: DashboardConfig;
@@ -25,126 +24,126 @@ export interface InfoCardProps {
   onClose: () => void;
 }
 
-// Instrument-Infokarte (download-infokarte-plan §4/§4.1/§7): the single
-// open card replaces the instrument row. Metadata, UTC range picker
-// (single truth sel.rangeStart/End), stock bar, snapshot resolution and
-// field definition vs. presence; Phase 3 actions mount below.
+// Instrument-Infokarte (infokarte-profilbestand §§1–5): Profil und
+// Feldauswahl steuern gemeinsam Bestandsbalken und die zwei Ladeaktionen.
+// WHY keine snapshots_list/coverage_get/quality_get mehr als Bestandsbeleg:
+// nur profile_stock_get misst den dauerhaft gespeicherten Zielstand (§2).
 export function InfoCard({ cfg, sel, patch, instrument, capabilityId, onClose }: InfoCardProps) {
   const seriesId = instrument.instrumentId;
-  const range = { start: sel.rangeStart, end: sel.rangeEnd };
-  const [snapChoice, setSnapChoice] = useState('latest');
+  const providerId = sel.providerId;
+  const range: RangeParam = { start: sel.rangeStart, end: sel.rangeEnd };
+  const [profile, setProfile] = useState('parquet');
+  const [selectedOverride, setSelectedOverride] = useState<string[] | null>(null);
   const { baseAsset, quoteAsset, marketType, priceTick, minOrderAmount } = instrument;
+  const knowledge = productKnowledge(instrument);
 
-  const snapshots = useQuery({
-    queryKey: ['infocard', cfg.actorId, 'snapshots_list', seriesId],
-    staleTime: 0,
-    queryFn: ({ signal }) => call<{ items: SnapshotInfo[] }>(
-      cfg, 'snapshots_list', { seriesId }, signal),
-  });
-  const cov = useQuery({
-    queryKey: ['infocard', cfg.actorId, 'coverage_get', seriesId, range.start, range.end],
-    staleTime: 0,
-    queryFn: ({ signal }) => call<{ items: CoverageItem[] }>(cfg, 'coverage_get', {
-      seriesIds: [seriesId], discoveryVersion: 'local', range,
-    }, signal),
-  });
-  // WHY 5min staleTime: fields_list is a static provider catalog; explicit
-  // refreshQueries() invalidations after load still refetch it immediately,
-  // but reopening a card no longer waits on the catalog call.
+  // WHY explizite Capability-Bindung (§2): nur die registrierte
+  // Bybit-Spot-Bar-Capability hat eine Zuordnung für diese Instrumente.
+  const mappingReason = providerId !== 'bybit'
+    ? `Provider ${providerId}: diese Liste führt nur Bybit-Spot-Instrumente.`
+    : capabilityId !== 'bybit.spot.bars.pt1m'
+      ? `Capability ${capabilityId || '—'}: Instrumente sind Spot-Bars PT1M (bybit.spot.bars.pt1m), keine Zuordnung.`
+      : !seriesId.startsWith('instr_spot_')
+        ? `Instrument ${seriesId}: keine Spot-Zuordnung in dieser Capability.`
+        : undefined;
+  const rangeValid = Date.parse(range.end) > Date.parse(range.start);
+
+  // WHY statischer Adapterkatalog mit kurzer staleTime: explizite
+  // Invalidierung nach dem Laden holt ihn sofort neu, beim Öffnen wartet
+  // die Karte nicht unnötig auf denselben Katalog.
   const fields = useQuery({
     queryKey: ['infocard', cfg.actorId, 'fields_list', capabilityId],
     staleTime: 300_000,
+    enabled: !mappingReason && Boolean(capabilityId),
     queryFn: ({ signal }) => call<{ items: FieldInfo[] }>(cfg, 'fields_list', {
       capabilityId, discoveryVersion: 'local',
     }, signal),
   });
-
-  const snapItems = useMemo(() => snapshots.data?.items ?? [], [snapshots.data]);
-  const resolved = useMemo(
-    () => resolveSnapshots(snapItems, range.start, range.end, snapChoice),
-    [snapItems, range.start, range.end, snapChoice],
-  );
-  const pinnedId = resolved.ids.length > 0 && resolved.primary ? resolved.primary.snapshotId : '';
-
-  // Keep global selection truthful for Chart/Analysis (single truth): the
-  // card's resolved stand becomes sel.snapshotId. WHY only after the list
-  // loaded: an initial deep-link snapshotId must not be wiped while the
-  // list request is still pending.
-  useEffect(() => {
-    if (!snapshots.isSuccess) return;
-    if (pinnedId !== sel.snapshotId) patch({ snapshotId: pinnedId });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [snapshots.isSuccess, pinnedId, sel.snapshotId]);
-
   const catalog = useMemo(() => fields.data?.items ?? [], [fields.data]);
-  const fieldNames = useMemo(
-    () => catalog.map((f) => fieldLogicalName(f.fieldId)).slice(0, 12),
-    [catalog],
-  );
-  const namesKey = fieldNames.join(',');
-  const quality = useQueries({
-    queries: resolved.ids.map((id) => ({
-      queryKey: ['infocard', cfg.actorId, 'quality_get', seriesId, id, range.start, range.end, namesKey] as const,
-      enabled: fieldNames.length > 0,
-      staleTime: 0,
-      queryFn: ({ signal }: { signal: AbortSignal }) => call<{ rows: QualityRow[] }>(cfg, 'quality_get', {
-        snapshotId: id, seriesIds: [seriesId], range, timeAxis: 'event',
-        metricIds: ['field-missing'], fieldIds: fieldNames, groupBy: 'series',
-      }, signal),
-    })),
+
+  const baseParams = useMemo(() => ({
+    seriesId, providerId, capabilityId, profile, range,
+  }), [seriesId, providerId, capabilityId, profile, range.start, range.end]);
+  const baseKey = ['infocard', cfg.actorId, 'profile_stock_get', profileSelectionKey({
+    ...baseParams, fieldIds: [],
+  })] as const;
+
+  // WHY ohne fieldIds liefert profile_stock_get die Standardfelder und
+  // zugleich die Profilregeln — damit bricht die Abhängigkeit zwischen
+  // Feldangebot und Zielschlüssel ohne eine zweite invented Quelle.
+  const baseStock = useQuery({
+    queryKey: baseKey,
+    staleTime: 0,
+    enabled: fields.isSuccess && !mappingReason && rangeValid,
+    queryFn: ({ signal }) => call<ProfileStockResult>(cfg, 'profile_stock_get', baseParams, signal),
   });
-  const qualityRows = quality.map((q) => q.data?.rows ?? []);
-  const presence = aggregatePresence(qualityRows, fieldNames);
-  // WHY guard on fieldNames: disabled useQueries entries stay
-  // isPending=true forever and would freeze the loading label.
-  const qPending = fieldNames.length > 0 && quality.some((q) => q.isPending);
-  const qError = quality.find((q) => q.error)?.error;
+
+  const offered = useMemo(
+    () => offeredProfileFields(catalog, baseStock.data?.fieldRules ?? []),
+    [catalog, baseStock.data?.fieldRules],
+  );
+  const selected = useMemo(
+    () => effectiveSelectedFields(selectedOverride, offered),
+    [selectedOverride, offered],
+  );
+  const selectedKey = selected.join(',');
+  const defaultKey = offered.storable.join(',');
+  const custom = selectedKey !== defaultKey;
+
+  const customParams = useMemo(() => ({ ...baseParams, fieldIds: selected }), [baseParams, selected]);
+  const customKey = ['infocard', cfg.actorId, 'profile_stock_get', profileSelectionKey({
+    ...baseParams, fieldIds: selected,
+  })] as const;
+  const customStock = useQuery({
+    queryKey: customKey,
+    staleTime: 0,
+    enabled: custom && fields.isSuccess && !mappingReason && rangeValid,
+    queryFn: ({ signal }) => call<ProfileStockResult>(cfg, 'profile_stock_get', customParams, signal),
+  });
+
+  // WHY exakt eine Antwort pro Auswahl: die eigene Abfrage gilt nur bei
+  // bewusst abgewählten Feldern, sonst die Standardabfrage (§3).
+  const active = custom ? customStock : baseStock;
+  const stock = active.data;
+  const loading = (custom ? customStock.isPending : baseStock.isPending) || fields.isPending;
+  const staleReason = active.isError && active.data !== undefined
+    ? 'Zielbestand ist veraltet (Abfrage fehlgeschlagen) — erst erneut prüfen.'
+    : undefined;
+  const stockError = active.error ? errLabel(active.error) : fields.error ? errLabel(fields.error) : undefined;
+  const lockReason = staleReason ?? (fields.error ? `Feldkatalog nicht lesbar: ${errLabel(fields.error)}` : undefined);
 
   const qc = useQueryClient();
-  // WHY Promise-Rückgabe (Fixplan §3): InfoActions wartet nach Jobende
-  // auf die nachgelesenen Werte, statt verfrüht „fertig" zu melden.
-  const refreshQueries = () => qc.invalidateQueries({ queryKey: ['infocard', cfg.actorId] });
+  const activeRef = useRef({ key: custom ? customKey : baseKey, params: custom ? customParams : baseParams });
+  activeRef.current = { key: custom ? customKey : baseKey, params: custom ? customParams : baseParams };
+  // WHY direktes Nachlesen über denselben Schlüssel: nach profile_load
+  // wartet die Karte auf die bestätigte neue Antwort, bevor sie Erfolg
+  // meldet (plan §4.4).
+  const refreshStock = async (): Promise<ProfileStockResult | undefined> => {
+    const { key, params } = activeRef.current;
+    try {
+      return await qc.fetchQuery<ProfileStockResult>({
+        queryKey: key,
+        queryFn: ({ signal }) => call(cfg, 'profile_stock_get', params, signal),
+      });
+    } catch {
+      return undefined;
+    }
+  };
 
-  // WHY Abschnittszustände (Fixplan §1): jede Abfrage zeigt ihren eigenen
-  // Zustand (laden/Fehler/veraltet/leer/bereit); ein stale-Abschnitt
-  // sperrt die Aktionen, bis die Abfrage die Werte erneut bestätigt.
-  // Ableitung selbst: buildSectionRows in SectionStatus.tsx (§1-Modulgrenze).
-  const sectionRows = buildSectionRows({
-    snapshots, snapshotsEmpty: snapshots.isSuccess && snapItems.length === 0,
-    cov, coverageEmpty: cov.isSuccess && !cov.data?.items[0],
-    fields, fieldsEmpty: fields.isSuccess && catalog.length === 0,
-    qualityPending: qPending, qualityError: qError ?? null,
-    qualityHasData: quality.some((q) => q.data !== undefined),
-    qualityEmpty: resolved.ids.length === 0 || fieldNames.length === 0,
-    qualityRefetch: () => { for (const q of quality) void q.refetch(); },
-  });
-  const staleReason = sectionRows.some((s) => s.state === 'stale')
-    ? 'Anzeige ist veraltet (Abfrage fehlgeschlagen) — erst die betroffene Abfrage erneut versuchen.'
-    : undefined;
-  // WHY noRows: gültige Antwort ohne eine einzige gezählte Zeile ist
-  // "Keine auswertbaren Zeilen", kein "unbekannt" je Feld (Fixplan §1/§2).
-  const noRows = resolved.ids.length > 0 && !qPending && !qError
-    && qualityRows.every((rows) => rows.every((r) => r.validCount === 0 && r.excludedCount === 0));
-  const outsideBounds = snapshots.isSuccess && snapItems.length > 0 && resolved.ids.length === 0 && resolved.mode === 'latest'
-    ? outsideWindowBounds(snapItems, range.start, range.end)
-    : undefined;
-  // WHY explicit capability gate: instruments_list is spot-only (bybit);
-  // any other capability has no series mapping, so both actions stay
-  // locked with the visible reason (plan §4.1, §10).
-  const mappingReason = sel.providerId !== 'bybit'
-    ? `Provider ${sel.providerId}: diese Liste führt nur Bybit-Spot-Instrumente.`
-    : capabilityId !== 'bybit.spot.bars.pt1m'
-      ? `Capability ${capabilityId || '—'}: Instrumente sind Spot-Bars PT1M (bybit.spot.bars.pt1m), keine Zuordnung.`
-      : !instrument.instrumentId.startsWith('instr_spot_')
-        ? `Instrument ${instrument.instrumentId}: keine Spot-Zuordnung in dieser Capability.`
-        : undefined;
+  // WHY bewusste Abwahl bleibt über Bestandsabfragen hinweg erhalten;
+  // ein Profilwechsel filtert nur nicht mehr speicherbare Felder heraus.
+  useEffect(() => {
+    setSelectedOverride((cur) => (cur === null ? null : cur.filter((f) => offered.storable.includes(f))));
+  }, [profile]);
 
-  const coverageItem = cov.data?.items[0];
-  const standText = snapshots.isPending ? 'Laden …' : resolved.primary
-    ? `${resolved.mode === 'latest' && resolved.ids.length > 1
-      ? `${resolved.ids.length} Abschnitte · ` : ''}${resolved.primary.snapshotId} · ${formatUtc(resolved.primary.createdAt)}`
-    : 'Kein gespeicherter Stand im Zeitraum';
-  const fieldListText = catalog.length > 0 ? catalog.map((f) => fieldLogicalName(f.fieldId)).join(' ') : '—';
+  const toggleField = (name: string) => {
+    setSelectedOverride((cur) => {
+      const base = cur ?? offered.storable;
+      return base.includes(name) ? base.filter((f) => f !== name) : [...base, name];
+    });
+  };
+
+  const loadBaseKey = profileSelectionKey({ ...baseParams, fieldIds: selected });
 
   return (
     <section
@@ -157,141 +156,93 @@ export function InfoCard({ cfg, sel, patch, instrument, capabilityId, onClose }:
     >
       <div style={{ display: 'flex', gap: 8, alignItems: 'baseline', flexWrap: 'wrap' }}>
         <strong>{instrument.symbol}</strong>
-        <span className="tabular">{instrument.instrumentId}</span>
-        <span className="md-label">Status</span>
-        <span className={instrument.status === 'Trading' ? '' : 'md-warn'}>{instrument.status === 'Trading' ? 'Handel aktiv' : instrument.status}</span>
-        <span className="md-label">Version</span>
-        <span className="tabular">{instrument.version}</span>
+        <span>{knowledge.clearName}</span>
+        <span className={instrument.status === 'Trading' ? '' : 'md-warn'}>
+          {instrument.status === 'Trading' ? 'Handel aktiv' : instrument.status}
+        </span>
         <button className="md-btn" style={{ marginLeft: 'auto' }} onClick={onClose}>Infokarte schließen</button>
       </div>
 
-      <div style={{ display: 'grid', gap: 2, fontSize: 12 }}>
-        <div>
-          <span className="md-context-row" style={{ display: 'inline-flex' }}><span className="md-label">Capability</span><ContextHelp topic="Capability">Dieses Kürzel beschreibt die Datenquelle. Bei bybit.spot.bars.pt1m steht spot für den Kassamarkt und PT1M für den Abstand von einer Minute. Das gewählte Instrument legt fest, welches Handelspaar du abfragst.</ContextHelp></span> <span className="md-value">{capabilityId || '—'}</span>
-          <span> · </span>
-          <span className="md-context-row" style={{ display: 'inline-flex' }}><span className="md-label">Datenstand</span><ContextHelp topic="Datenstand">Ein Datenstand hält fest, welche gespeicherten Abschnitte du auswertest. Wählst du einen älteren Stand, können später geladene Minuten im Bestand grün sein und im gewählten Export fehlen.</ContextHelp></span> <span className="md-value tabular">{standText}</span>
-        </div>
-        <div>
-          <span className="md-context-row" style={{ display: 'inline-flex' }}><span className="md-label">Listing UTC</span><ContextHelp topic="Listing UTC">Zeitpunkt, ab dem dieses Paar am Handelsplatz gelistet war. Die Bybit-Spotliste liefert hier kein Startdatum. Die erste lokal gespeicherte Minute belegt nur, dass für diesen Zeitpunkt Daten vorliegen.</ContextHelp></span>{' '}
-          {/* WHY Quellenhinweis genau hier (Fixplan §3): die Liste blendet
-              die leere Spalte aus; die Karte nennt die Quelle einmal.
-              Frühester lokaler Nachweis ist eine getrennte Angabe und
-              wird nie als Listing ausgegeben. */}
-          <span className="md-value">{instrument.listingEpoch || 'Kein bestätigter Handelsstart (Quelle: Bybit-Spotliste)'}</span>
-          <span> · </span>
-          <span className="md-label">Felder</span> <span className="md-value tabular">{fieldListText}</span>
-        </div>
-      </div>
-
-      <div style={{ display: 'grid', gap: 5 }}>
-        <div className="md-context-row">
-          <strong>{marketType === 'crypto-spot' ? 'Krypto-Spotmarkt · Bybit' : marketType === 'forex-spot' ? 'Devisen-Kassamarkt' : 'Marktart nicht angegeben'}</strong>
-          {marketType === 'crypto-spot' && (
-            <ContextHelp topic="Krypto-Spotmarkt">Der Basiswert wird direkt gegen die Kurswährung gehandelt.
-              Preis und Liquidität können sich je nach Handelsplatz unterscheiden. Dieses Instrument bezieht sich auf Bybit.</ContextHelp>
-          )}
-          {marketType === 'forex-spot' && (
-            <ContextHelp topic="Devisen-Kassamarkt">Hier wird eine Währung gegen eine andere gehandelt.
-              Die Geschäfte verteilen sich auf Banken, Broker und Handelsplätze. Kurse und Spreads können zwischen Anbietern abweichen.</ContextHelp>
-          )}
-        </div>
-        {baseAsset && quoteAsset && (
-          <span>{assetLabel(baseAsset)} ist der gehandelte Basiswert. Der Kurs gibt an, wie viel {assetLabel(quoteAsset)} eine Einheit {baseAsset} kostet.</span>
-        )}
-        {marketType === 'crypto-spot' && (
-          <div className="md-context-row">
-            <span>Volumen und Umsatz gelten für Bybit</span>
-            <ContextHelp topic="Volumen und Umsatz am Handelsplatz">Das Volumen erfasst die auf Bybit gehandelte Menge{baseAsset ? ` in ${baseAsset}` : ''}.
-              Der Umsatz drückt den Gegenwert{quoteAsset ? ` in ${quoteAsset}` : ' in der Kurswährung'} aus.
-              Für Vergleiche mit anderen Quellen ist wichtig, welche Handelsplätze deren Zahlen abdecken.</ContextHelp>
-          </div>
-        )}
-        {marketType === 'forex-spot' && (
-          <div className="md-context-row">
-            <span>Kein zentrales Gesamtvolumen</span>
-            <ContextHelp topic="Volumen im Forex-Kassamarkt">Aufgrund des dezentralen Handels gibt es kein laufend erfasstes Gesamtvolumen aller Handelsplätze.
-              Tick-Volumen zählt Preisaktualisierungen im jeweiligen Feed. Meldet eine Quelle Handelsvolumen, gilt es für ihren erfassten Markt.</ContextHelp>
-          </div>
-        )}
-        {priceTick && (
-          <div className="md-context-row">
-            <span>Kleinster Preisschritt · {priceTick} {quoteAsset}</span>
-            <ContextHelp topic="Kleinster Preisschritt">Bybit akzeptiert Orderpreise in Schritten dieser Größe.
-              Das gibt vor, wie fein sich ein Limitpreis für dieses Instrument setzen lässt.</ContextHelp>
-          </div>
-        )}
-        {minOrderAmount && (
-          <div className="md-context-row">
-            <span>Mindestwert einer Order · {minOrderAmount} {quoteAsset}</span>
-            <ContextHelp topic="Mindestwert einer Order">Eine Order muss auf Bybit den angezeigten Gegenwert erreichen.
-              Der Gegenwert ergibt sich aus dem Preis je Einheit multipliziert mit der Menge.</ContextHelp>
-          </div>
-        )}
-      </div>
-
-      <SectionStatus sections={sectionRows} />
-      {resolved.note && <div className="md-warn" role="status">{resolved.note}</div>}
-      {/* WHY einmal "Noch keine Daten gespeichert": leere, erfolgreiche
-          Antwort gesondert behandeln (Fixplan §1) — die passende Aktion
-          ist der Abruf unten, Felddefinitionen bleiben lesbar. */}
-      {snapshots.isSuccess && snapItems.length === 0 && (
-        <div className="md-warn" role="status">Noch keine Daten gespeichert — mit „Fehlende Daten laden“ unten abrufen.</div>
-      )}
-      {outsideBounds && (
-        <div className="md-warn" role="status">
-          Gespeicherte Stände: {formatUtc(outsideBounds.start)} – {formatUtc(outsideBounds.end)}.
-          Zeitraum anpassen, um sie zu sehen.
-        </div>
-      )}
-      {snapItems.length > 1 && (
-        <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-          <span className="md-label">Datenstand wählen</span>
-          <select aria-label="Datenstand" value={snapChoice} onChange={(e) => setSnapChoice(e.target.value)}>
-            <option value="latest">Neuester Stand (automatisch)</option>
-            {snapItems.map((s) => (
-              <option key={s.snapshotId} value={s.snapshotId}>
-                {s.snapshotId} · {formatUtc(s.createdAt)} · {formatUtc(s.start)}–{formatUtc(s.end)}
-              </option>
+      <div style={{ display: 'grid', gap: 4, fontSize: 12 }}>
+        <div>{knowledge.description}</div>
+        {knowledge.editorialGap && <div className="md-warn" role="status">{knowledge.editorialGap}</div>}
+        {knowledge.sources.length > 0 && (
+          <div className="md-label" style={{ textTransform: 'none' }}>
+            Quellen: {knowledge.sources.map((s, i) => (
+              <span key={s.url}>
+                {i > 0 ? ' · ' : ''}<a href={s.url} target="_blank" rel="noreferrer">{s.label}</a>
+              </span>
             ))}
-          </select>
-        </label>
-      )}
+          </div>
+        )}
+        <div className="md-context-row" style={{ display: 'inline-flex', alignItems: 'baseline' }}>
+          <span className="md-label">Listing UTC</span>
+          <ContextHelp topic="Listing UTC">Zeitpunkt, ab dem dieses Paar am Handelsplatz gelistet war. Die Bybit-Spotliste liefert hier kein Startdatum; die erste lokal gespeicherte Minute belegt nur, dass für diesen Zeitpunkt Daten vorliegen.</ContextHelp>
+          <span className="md-value">{instrument.listingEpoch || 'Kein bestätigter Handelsstart (Quelle: Bybit-Spotliste)'}</span>
+        </div>
+        {priceTick && <div>Kleinster Preisschritt · {priceTick} {quoteAsset}</div>}
+        {minOrderAmount && <div>Mindestwert einer Order · {minOrderAmount} {quoteAsset}</div>}
+        <div className="md-context-row" style={{ display: 'inline-flex', alignItems: 'baseline' }}>
+          <span>Umsatz-Einheit</span>
+          <ContextHelp topic="Umsatz (turnover) · Quelle Bybit V5 Get Kline">
+            Siehe Feldhilfe zu turnover: <a href={KLINE_SOURCE.url} target="_blank" rel="noreferrer">{KLINE_SOURCE.label}</a>
+          </ContextHelp>
+        </div>
+        <details>
+          <summary className="md-label" style={{ cursor: 'pointer' }}>Technische Details</summary>
+          <div style={{ display: 'grid', gap: 2, paddingTop: 4 }}>
+            <div>Interne ID: <span className="tabular">{seriesId}</span></div>
+            <div>Version: <span className="tabular">{instrument.version}</span> · Capability: <span className="tabular">{capabilityId || '—'}</span></div>
+            <div>{marketType === 'crypto-spot' ? 'Krypto-Spotmarkt · Bybit' : marketType === 'forex-spot' ? 'Devisen-Kassamarkt' : 'Marktart nicht angegeben'}</div>
+          </div>
+        </details>
+      </div>
+
+      {mappingReason && <div className="md-warn" role="alert">{mappingReason}</div>}
 
       <UtcRangePicker
         start={sel.rangeStart}
         end={sel.rangeEnd}
-        onChange={(rangeStart, rangeEnd) => {
-          // WHY reset to latest: a new window may have different valid
-          // chunks; an explicit old stand must be re-chosen (plan §4.1).
-          setSnapChoice('latest');
-          patch({ rangeStart, rangeEnd });
-        }}
+        onChange={(rangeStart, rangeEnd) => patch({ rangeStart, rangeEnd })}
       />
 
-      <StockBar item={coverageItem} loading={cov.isPending} error={cov.error ? errLabel(cov.error) : undefined} />
+      <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+        <span className="md-label">Profil</span>
+        <select aria-label="Profil" value={profile} onChange={(e) => { setProfile(e.target.value); setSelectedOverride(null); }}>
+          {PROFILES.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+        </select>
+        <ContextHelp topic="Profil">Das gewählte Profil bestimmt sowohl den oben angezeigten Bestand als auch das Speicherziel der beiden Ladeaktionen. Bestände verschiedener Profile sind unabhängig.</ContextHelp>
+      </label>
+
+      <StockBar stock={stock} profile={profile} loading={loading} stale={Boolean(staleReason)} />
 
       <FieldPresence
-        fields={catalog}
-        presence={presence}
-        hasData={resolved.ids.length > 0}
-        loading={fields.isPending || snapshots.isPending || qPending}
-        error={fields.error ? errLabel(fields.error) : qError ? errLabel(qError) : undefined}
-        sourceLabel={capabilityId || undefined}
-        noRows={noRows}
+        offered={offered}
+        selected={selected}
+        toggleField={toggleField}
+        stock={stock}
+        loading={loading}
+        error={stockError}
+        locked={Boolean(mappingReason)}
+        marketType={marketType}
+        baseAsset={baseAsset}
+        quoteAsset={quoteAsset}
       />
 
       <InfoActions
         cfg={cfg}
         seriesId={seriesId}
+        providerId={providerId}
         capabilityId={capabilityId}
-        mappingReason={mappingReason}
-        staleReason={staleReason}
+        profile={profile}
         range={range}
-        snapChoice={snapChoice}
-        resolved={resolved}
-        coverage={coverageItem}
-        catalog={catalog}
-        refreshQueries={refreshQueries}
+        selected={selected}
+        loadBaseKey={loadBaseKey}
+        stock={stock}
+        stockLoading={loading}
+        mappingReason={mappingReason}
+        staleReason={lockReason}
+        refreshStock={refreshStock}
       />
     </section>
   );

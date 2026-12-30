@@ -149,6 +149,20 @@ func (s *Service) dispatchA7(env Envelope, reqID string, op Operation, actor Act
 		}
 		env.Result = res
 		return true, env, nil
+	case "profile_stock_get":
+		res, aerr := s.handleProfileStockGet(actor, params)
+		if aerr != nil {
+			return true, env, withReqID(aerr, reqID)
+		}
+		env.Result = res
+		return true, env, nil
+	case "profile_load":
+		res, aerr := s.handleProfileLoad(actor, params)
+		if aerr != nil {
+			return true, env, withReqID(aerr, reqID)
+		}
+		env.Result = res
+		return true, env, nil
 	}
 	return false, env, nil
 }
