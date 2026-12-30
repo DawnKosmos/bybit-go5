@@ -46,6 +46,7 @@ export function SnapshotPicker({ cfg, sel, patch }: {
         aria-label="snapshot"
         value={sel.snapshotId}
         onChange={(e) => patch({ snapshotId: e.target.value })}
+        style={{ maxWidth: '100%', minWidth: 0 }}
       >
         {!sel.snapshotId && <option value="">Bitte Stand wählen …</option>}
         {items.map((s) => (

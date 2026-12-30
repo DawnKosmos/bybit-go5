@@ -58,7 +58,7 @@ export function DataTable<T>({ rows, columns, height = 360 }: { rows: T[]; colum
   // (Sebastian screenshot, 2026-12-29). As a sibling it sticks on scroll
   // while rows flow below it and slide under it naturally.
   return (
-    <div ref={parent} style={{ height, overflow: 'auto' }} className="tabular">
+    <div ref={parent} style={{ height, maxWidth: '100%', overflow: 'auto' }} className="tabular">
       <div className="md-table" style={{ position: 'sticky', top: 0, zIndex: 1, background: 'var(--surface)' }}>
         <div style={{ display: 'flex' }}>
           {columns.map((c) => (
