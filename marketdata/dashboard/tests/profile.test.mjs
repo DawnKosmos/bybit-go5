@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   effectiveSelectedFields, fieldOccupancyText, hasMissingWork, offeredProfileFields,
-  profileLoadGates, profileSelectionKey, profileStockDisplay,
+  profileLoadGates, profileSelectionKey, profileStockDisplay, stockIsLoading,
 } from '../src/components/infocard/profile.ts';
 
 const catalog = [
@@ -82,6 +82,19 @@ test('missing load has no work on full selection; unknown denominator never trig
   assert.match(profileLoadGates({ stock: unknown, selected: ['turnover'], rangeValid: true }).missingReason, /Sollmenge unbekannt/);
   const broken = stock({ status: 'unavailable', reason: 'Artefakt nicht lesbar' });
   assert.match(profileLoadGates({ stock: broken, selected: ['turnover'], rangeValid: true }).fullReason, /nicht lesbar/);
+});
+
+test('disabled queries never freeze the card in checking state', () => {
+  assert.equal(stockIsLoading({ fieldsPending: true, fieldsFetching: false, stockPending: true, stockFetching: false }), false);
+  assert.equal(stockIsLoading({ fieldsPending: false, fieldsFetching: false, stockPending: true, stockFetching: true }), true);
+  assert.equal(stockIsLoading({ fieldsPending: true, fieldsFetching: true, stockPending: true, stockFetching: false }), true);
+});
+
+test('Go nil slices serialize as null and are handled without crashing', () => {
+  const nilStock = stock({ gaps: null, occupied: null, signatures: null, publications: null, fields: null, denominatorOk: false });
+  assert.doesNotThrow(() => profileStockDisplay(nilStock));
+  assert.equal(hasMissingWork(nilStock, ['turnover']), false);
+  assert.equal(profileStockDisplay(nilStock).gapsText, '');
 });
 
 test('stock display separates confirmed gaps, empty stock and unknown denominator', () => {

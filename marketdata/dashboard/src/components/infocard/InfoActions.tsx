@@ -25,7 +25,7 @@ export interface InfoActionsProps {
   loadBaseKey: string;
   stock?: ProfileStockResult;
   stockLoading: boolean;
-  mappingReason?: string;
+  bindingReason?: string;
   staleReason?: string;
   // WHY Promise gibt den neu gelesenen Zielstand zurück: die Meldung
   // „fertig" erscheint erst nach bestätigtem Nachlesen (plan §4.4).
@@ -35,7 +35,7 @@ export interface InfoActionsProps {
 export function InfoActions(props: InfoActionsProps) {
   const {
     cfg, seriesId, providerId, capabilityId, profile, profileParams,
-    range, selected, loadBaseKey, stock, stockLoading, mappingReason, staleReason, refreshStock,
+    range, selected, loadBaseKey, stock, stockLoading, bindingReason, staleReason, refreshStock,
   } = props;
   const [running, setRunning] = useState<'missing' | 'full'>();
   const [job, setJob] = useState<{ jobId: string; strategy: string; state: string; error?: string } | null>(null);
@@ -60,7 +60,7 @@ export function InfoActions(props: InfoActionsProps) {
     aliveRef.current && genRef.current === gen && keyRef.current === myKey;
 
   const gates = profileLoadGates({
-    mappingReason, staleReason, rangeValid: Date.parse(range.end) > Date.parse(range.start),
+    bindingReason, staleReason, rangeValid: Date.parse(range.end) > Date.parse(range.start),
     stock: stockLoading ? undefined : stock, selected,
   });
 

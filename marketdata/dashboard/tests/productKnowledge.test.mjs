@@ -33,9 +33,12 @@ test('unknown market type is not assigned a crypto project', () => {
 });
 
 test('turnover help respects documented linear/inverse units and open spot unit', () => {
-  const txt = turnoverHelp('crypto-spot', 'BTC', 'USDT');
+  const txt = turnoverHelp('bybit', 'crypto-spot', 'BTC', 'USDT');
   assert.match(txt, /linearen Verträgen in der Kurswährung/);
   assert.match(txt, /inversen Verträgen in der Basiswährung/);
   assert.match(txt, /Spotkerzen gibt die V5-Dokumentation keine eigene Turnover-Einheit an/);
+  const other = turnoverHelp('binance', 'crypto-spot', 'BNB', 'USDT');
+  assert.match(other, /nicht verifiziert/);
+  assert.match(other, /gilt nur für Bybit-Instrumente/);
   assert.equal(KLINE_SOURCE.url, 'https://bybit-exchange.github.io/docs/v5/market/kline');
 });

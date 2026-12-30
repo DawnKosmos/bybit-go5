@@ -9,12 +9,13 @@ import { SkeletonLine } from './Skeleton';
 const HELP = 'Der Balken zeigt den gespeicherten Bestand des gewählten Profils im gewählten Zeitraum. Grün sind belegte Datensätze, rot bestätigte Lücken. Bei Schraffur ist die Sollmenge nicht belegt und wird nicht geraten.';
 
 export function StockBar({
-  stock, profile, loading, stale,
+  stock, profile, loading, stale, blockReason,
 }: {
   stock?: ProfileStockResult;
   profile: string;
   loading?: boolean;
   stale?: boolean;
+  blockReason?: string;
 }) {
   const label = (
     <span className="md-context-row" style={{ display: 'inline-flex' }}>
@@ -46,7 +47,9 @@ export function StockBar({
     return (
       <div style={{ display: 'grid', gap: 4 }} role="alert">
         {label}
-        <div className="md-err">Bestand nicht geprüft — Aktionen bleiben gesperrt.</div>
+        <div className="md-err">
+          {blockReason ? `Bestand nicht geprüft: ${blockReason}` : 'Bestand nicht geprüft — Aktionen bleiben gesperrt.'}
+        </div>
       </div>
     );
   }

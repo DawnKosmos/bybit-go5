@@ -54,16 +54,16 @@ export interface ProfileStockResult {
   reason?: string;
   rows: number;
   duplicates: number;
-  occupied: RangeParam[];
+  occupied: RangeParam[] | null;
   expectedSlots: number;
   observedSlots: number;
   denominatorOk: boolean;
-  gaps: RangeParam[];
+  gaps: RangeParam[] | null;
   coverage?: string;
   listingState?: string;
-  signatures: string[];
-  fields: ProfileFieldStock[];
-  publications: ProfilePublication[];
+  signatures: string[] | null;
+  fields: ProfileFieldStock[] | null;
+  publications: ProfilePublication[] | null;
   fieldRules: ProfileFieldRule[];
 }
 
@@ -103,7 +103,7 @@ const FIELD_HELP: Record<string, string> = {
   low: 'Niedrigster Preis im Zeitfenster, angegeben in der Kurswährung des Paares.',
   close: 'Letzter Preis im Zeitfenster, angegeben in der Kurswährung des Paares.',
   volume: 'Gehandelte Menge des Basiswerts im Zeitfenster (Basis-Einheit). Ein Wert von 0 ist ein gültiger Messwert.',
-  turnover: 'Gegenwert der im Zeitfenster gehandelten Menge. Quelle: Bybit V5 Get Kline. Die Einheit hängt von der Marktart ab (siehe Produktnennung am Feld).',
+  turnover: 'Gegenwert der im Zeitfenster gehandelten Menge. Die Einheit hängt vom Anbieter und von der Marktart ab (siehe Feldhilfe).',
 };
 
 // WHY Adapterkatalog + Profilregeln getrennt: das Produkt bestimmt, was
@@ -160,10 +160,21 @@ export function fieldOccupancyText(st: ProfileFieldStock | undefined): string {
 
 export function hasMissingWork(stock: ProfileStockResult, selected: string[]): boolean {
   if (stock.status === 'unavailable') return false;
-  if (stock.gaps.length > 0 || (stock.denominatorOk && stock.expectedSlots > stock.observedSlots)) return true;
+  if ((stock.gaps ?? []).length > 0 || (stock.denominatorOk && stock.expectedSlots > stock.observedSlots)) return true;
   const fields = new Set(selected);
-  return stock.fields.some((f) => fields.has(f.field)
+  return (stock.fields ?? []).some((f) => fields.has(f.field)
     && (f.state === 'missing_values' || f.state === 'missing_column' || f.state === 'unavailable'));
+}
+
+// WHY deaktivierte React-Queries bleiben isPending=true, ohne zu laden:
+// nur (pending && fetching) ist ein echter Prüfzustand (§2).
+export function stockIsLoading(o: {
+  fieldsPending: boolean;
+  fieldsFetching: boolean;
+  stockPending: boolean;
+  stockFetching: boolean;
+}): boolean {
+  return (o.fieldsPending && o.fieldsFetching) || (o.stockPending && o.stockFetching);
 }
 
 export interface ProfileLoadGates {
@@ -172,13 +183,13 @@ export interface ProfileLoadGates {
 }
 
 export function profileLoadGates(o: {
-  mappingReason?: string;
+  bindingReason?: string;
   staleReason?: string;
   rangeValid: boolean;
   stock?: ProfileStockResult;
   selected: string[];
 }): ProfileLoadGates {
-  const base = o.mappingReason ?? o.staleReason;
+  const base = o.bindingReason ?? o.staleReason;
   if (base) return { missingReason: base, fullReason: base };
   if (!o.rangeValid) {
     const reason = 'Zeitraum ungültig (Ende muss nach Start liegen).';
@@ -195,8 +206,9 @@ export function profileLoadGates(o: {
   }
   // WHY unbestimmbare Sollmenge darf keinen stillen Differenzabruf
   // auslösen; der ausdrückliche Vollabruf bleibt möglich (§2/§4).
+  const reason = (stock.reason ?? 'kein bestätigter Handelsbeginn').replace(/\.$/, '');
   const missingReason = !stock.denominatorOk
-    ? `Sollmenge unbekannt: ${stock.reason ?? 'kein bestätigter Handelsbeginn'}. Differenz nicht bestimmbar.`
+    ? `Sollmenge unbekannt: ${reason}. Differenz nicht bestimmbar.`
     : !hasMissingWork(stock, o.selected)
       ? 'Keine fehlenden Datensätze oder Feldwerte im gewählten Ziel.'
       : undefined;
@@ -215,7 +227,7 @@ export interface ProfileStockDisplay {
 // (grün), unbekannte Sollmenge (schraffiert). Ein Lesefehler ist keiner
 // davon, sondern wird als Fehlerzeile ausgegeben (§2).
 export function profileStockDisplay(stock: ProfileStockResult): ProfileStockDisplay {
-  const gaps = [...stock.gaps].sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+  const gaps = [...(stock.gaps ?? [])].sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
   const gapsText = gaps.map((g) => `${g.start.slice(0, 16).replace('T', ' ')}–${g.end.slice(11, 16)} UTC`).join(', ');
   if (!stock.denominatorOk) {
     return {

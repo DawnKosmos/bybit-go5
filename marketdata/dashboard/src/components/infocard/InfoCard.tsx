@@ -11,7 +11,7 @@ import { errLabel } from './file';
 import type { FieldInfo, RangeParam } from './model';
 import {
   effectiveSelectedFields, offeredProfileFields, profileSelectionKey, PROFILES,
-  type ProfileStockResult,
+  stockIsLoading, type ProfileStockResult,
 } from './profile';
 import { KLINE_SOURCE, productKnowledge } from './productKnowledge';
 
@@ -35,17 +35,14 @@ export function InfoCard({ cfg, sel, patch, instrument, capabilityId, onClose }:
   const [profile, setProfile] = useState('parquet');
   const [selectedOverride, setSelectedOverride] = useState<string[] | null>(null);
   const { baseAsset, quoteAsset, marketType, priceTick, minOrderAmount } = instrument;
-  const knowledge = productKnowledge(instrument);
+  const knowledge = productKnowledge(instrument, providerId);
 
-  // WHY explizite Capability-Bindung (§2): nur die registrierte
-  // Bybit-Spot-Bar-Capability hat eine Zuordnung für diese Instrumente.
-  const mappingReason = providerId !== 'bybit'
-    ? `Provider ${providerId}: diese Liste führt nur Bybit-Spot-Instrumente.`
-    : capabilityId !== 'bybit.spot.bars.pt1m'
-      ? `Capability ${capabilityId || '—'}: Instrumente sind Spot-Bars PT1M (bybit.spot.bars.pt1m), keine Zuordnung.`
-      : !seriesId.startsWith('instr_spot_')
-        ? `Instrument ${seriesId}: keine Spot-Zuordnung in dieser Capability.`
-        : undefined;
+  // WHY Bindung kommt aus dem gewählten Provider/des Assets und der
+  // Capability (instruments_list); keine Bybit-spezifische Hartcodierung.
+  // Fehlende/konfliktierende Bindung meldet der Server als
+  // profile_stock_get.status=unavailable mit konkreter Ursache (§2).
+  const bindingReason = !providerId ? 'Provider nicht gewählt.'
+    : !capabilityId ? 'Capability nicht gewählt.' : undefined;
   const rangeValid = Date.parse(range.end) > Date.parse(range.start);
 
   // WHY statischer Adapterkatalog mit kurzer staleTime: explizite
@@ -54,7 +51,7 @@ export function InfoCard({ cfg, sel, patch, instrument, capabilityId, onClose }:
   const fields = useQuery({
     queryKey: ['infocard', cfg.actorId, 'fields_list', capabilityId],
     staleTime: 300_000,
-    enabled: !mappingReason && Boolean(capabilityId),
+    enabled: !bindingReason && Boolean(capabilityId),
     queryFn: ({ signal }) => call<{ items: FieldInfo[] }>(cfg, 'fields_list', {
       capabilityId, discoveryVersion: 'local',
     }, signal),
@@ -74,7 +71,7 @@ export function InfoCard({ cfg, sel, patch, instrument, capabilityId, onClose }:
   const baseStock = useQuery({
     queryKey: baseKey,
     staleTime: 0,
-    enabled: fields.isSuccess && !mappingReason && rangeValid,
+    enabled: fields.isSuccess && !bindingReason && rangeValid,
     queryFn: ({ signal }) => call<ProfileStockResult>(cfg, 'profile_stock_get', baseParams, signal),
   });
 
@@ -97,7 +94,7 @@ export function InfoCard({ cfg, sel, patch, instrument, capabilityId, onClose }:
   const customStock = useQuery({
     queryKey: customKey,
     staleTime: 0,
-    enabled: custom && fields.isSuccess && !mappingReason && rangeValid,
+    enabled: custom && fields.isSuccess && !bindingReason && rangeValid,
     queryFn: ({ signal }) => call<ProfileStockResult>(cfg, 'profile_stock_get', customParams, signal),
   });
 
@@ -105,7 +102,13 @@ export function InfoCard({ cfg, sel, patch, instrument, capabilityId, onClose }:
   // bewusst abgewählten Feldern, sonst die Standardabfrage (§3).
   const active = custom ? customStock : baseStock;
   const stock = active.data;
-  const loading = (custom ? customStock.isPending : baseStock.isPending) || fields.isPending;
+  // WHY stockIsLoading (profile.ts): deaktivierte React-Queries bleiben
+  // isPending=true und würden die Karte dauerhaft in „wird geprüft" halten.
+  const activeStockQuery = custom ? customStock : baseStock;
+  const loading = stockIsLoading({
+    fieldsPending: fields.isPending, fieldsFetching: fields.isFetching,
+    stockPending: activeStockQuery.isPending, stockFetching: activeStockQuery.isFetching,
+  });
   const staleReason = active.isError && active.data !== undefined
     ? 'Zielbestand ist veraltet (Abfrage fehlgeschlagen) — erst erneut prüfen.'
     : undefined;
@@ -177,15 +180,16 @@ export function InfoCard({ cfg, sel, patch, instrument, capabilityId, onClose }:
         )}
         <div className="md-context-row" style={{ display: 'inline-flex', alignItems: 'baseline' }}>
           <span className="md-label">Listing UTC</span>
-          <ContextHelp topic="Listing UTC">Zeitpunkt, ab dem dieses Paar am Handelsplatz gelistet war. Die Bybit-Spotliste liefert hier kein Startdatum; die erste lokal gespeicherte Minute belegt nur, dass für diesen Zeitpunkt Daten vorliegen.</ContextHelp>
-          <span className="md-value">{instrument.listingEpoch || 'Kein bestätigter Handelsstart (Quelle: Bybit-Spotliste)'}</span>
+          <ContextHelp topic="Listing UTC">Zeitpunkt, ab dem dieses Paar am Handelsplatz gelistet war. Das Instrumentenverzeichnis liefert hier kein Startdatum; die erste lokal gespeicherte Minute belegt nur, dass für diesen Zeitpunkt Daten vorliegen.</ContextHelp>
+          <span className="md-value">{instrument.listingEpoch || 'Kein bestätigter Handelsstart (Quelle: Instrumentenverzeichnis)'}</span>
         </div>
         {priceTick && <div>Kleinster Preisschritt · {priceTick} {quoteAsset}</div>}
         {minOrderAmount && <div>Mindestwert einer Order · {minOrderAmount} {quoteAsset}</div>}
         <div className="md-context-row" style={{ display: 'inline-flex', alignItems: 'baseline' }}>
           <span>Umsatz-Einheit</span>
-          <ContextHelp topic="Umsatz (turnover) · Quelle Bybit V5 Get Kline">
-            Siehe Feldhilfe zu turnover: <a href={KLINE_SOURCE.url} target="_blank" rel="noreferrer">{KLINE_SOURCE.label}</a>
+          <ContextHelp topic="Umsatz (turnover)">
+            Siehe Feldhilfe zu turnover
+            {providerId === 'bybit' && <> · Originalquelle <a href={KLINE_SOURCE.url} target="_blank" rel="noreferrer">{KLINE_SOURCE.label}</a></>}
           </ContextHelp>
         </div>
         <details>
@@ -198,7 +202,7 @@ export function InfoCard({ cfg, sel, patch, instrument, capabilityId, onClose }:
         </details>
       </div>
 
-      {mappingReason && <div className="md-warn" role="alert">{mappingReason}</div>}
+      {bindingReason && <div className="md-warn" role="alert">{bindingReason}</div>}
 
       <UtcRangePicker
         start={sel.rangeStart}
@@ -214,7 +218,7 @@ export function InfoCard({ cfg, sel, patch, instrument, capabilityId, onClose }:
         <ContextHelp topic="Profil">Das gewählte Profil bestimmt sowohl den oben angezeigten Bestand als auch das Speicherziel der beiden Ladeaktionen. Bestände verschiedener Profile sind unabhängig.</ContextHelp>
       </label>
 
-      <StockBar stock={stock} profile={profile} loading={loading} stale={Boolean(staleReason)} />
+      <StockBar stock={stock} profile={profile} loading={loading} stale={Boolean(staleReason)} blockReason={bindingReason} />
 
       <FieldPresence
         offered={offered}
@@ -222,8 +226,9 @@ export function InfoCard({ cfg, sel, patch, instrument, capabilityId, onClose }:
         toggleField={toggleField}
         stock={stock}
         loading={loading}
-        error={stockError}
-        locked={Boolean(mappingReason)}
+        error={stockError ?? bindingReason}
+        locked={Boolean(bindingReason)}
+        providerId={providerId}
         marketType={marketType}
         baseAsset={baseAsset}
         quoteAsset={quoteAsset}
@@ -240,7 +245,7 @@ export function InfoCard({ cfg, sel, patch, instrument, capabilityId, onClose }:
         loadBaseKey={loadBaseKey}
         stock={stock}
         stockLoading={loading}
-        mappingReason={mappingReason}
+        bindingReason={bindingReason}
         staleReason={lockReason}
         refreshStock={refreshStock}
       />

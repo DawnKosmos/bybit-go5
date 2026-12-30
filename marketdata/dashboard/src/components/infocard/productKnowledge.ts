@@ -44,7 +44,7 @@ const ASSET_NAMES: Readonly<Record<string, string>> = {
 // WHY identitätsgebunden: nur crypto-spot mit eindeutigem Basiswert aus
 // der Serie erhält eine verifizierte Projektbeschreibung; alles andere
 // zeigt gesicherte Listendaten plus benannte redaktionelle Lücke.
-export function productKnowledge(inst: InstrumentRow): ProductKnowledge {
+export function productKnowledge(inst: InstrumentRow, providerId?: string): ProductKnowledge {
   const base = inst.baseAsset ?? '';
   const clearName = ASSET_NAMES[base] ?? inst.symbol;
   const verified = inst.marketType === 'crypto-spot' && Object.hasOwn(VERIFIED_CRYPTO, base)
@@ -56,7 +56,7 @@ export function productKnowledge(inst: InstrumentRow): ProductKnowledge {
   if (inst.marketType === 'crypto-spot' && base) {
     return {
       clearName,
-      description: `${ASSET_NAMES[base] ?? base} (${base}) wird in dieser Bybit-Spotliste gegen ${inst.quoteAsset ?? 'die Kurswährung'} gehandelt.`,
+      description: `${ASSET_NAMES[base] ?? base} (${base}) wird in dieser Instrumentenliste gegen ${inst.quoteAsset ?? 'die Kurswährung'} gehandelt.`,
       sources: [],
       editorialGap: `Für ${base} liegt keine verifizierte Projekt- oder Emittentenquelle vor (redaktionelle Lücke). Es werden nur gesicherte Angaben aus dem Instrumentenverzeichnis gezeigt.`,
     };
@@ -65,7 +65,7 @@ export function productKnowledge(inst: InstrumentRow): ProductKnowledge {
     clearName: inst.symbol,
     description: inst.marketType === 'forex-spot'
       ? `${inst.baseAsset ?? 'Basiswährung'} wird gegen ${inst.quoteAsset ?? 'die Kurswährung'} gehandelt.`
-      : `${inst.symbol} ist ein über Bybit gelistetes Instrument.`,
+      : `${inst.symbol} ist ein über ${providerId || 'den gewählten Anbieter'} gelistetes Instrument.`,
     sources: [],
     editorialGap: inst.marketType
       ? `Für diese Marktart (${inst.marketType}) liegt keine verifizierte Produktbeschreibung vor (redaktionelle Lücke).`
@@ -76,12 +76,14 @@ export function productKnowledge(inst: InstrumentRow): ProductKnowledge {
 // WHY Bybit V5 dokumentiert die Turnover-Einheit für lineare Verträge in
 // der Kurswährung und für inverse Verträge in der Basiswährung, nennt aber
 // für Spot-Kerzen keine eigene Einheit — daher keine erfundene Einheit.
-export function turnoverHelp(marketType?: string, baseAsset?: string, quoteAsset?: string): string {
-  const spotNote = marketType === 'crypto-spot'
-    ? 'Für Bybit-Spotkerzen gibt die V5-Dokumentation keine eigene Turnover-Einheit an; sie bleibt hier bewusst offen.'
-    : 'Die Einheit richtet sich nach der jeweiligen Marktart des Anbieters.';
-  return `Umsatz laut Bybit V5 Get Kline: bei linearen Verträgen in der Kurswährung, bei inversen Verträgen in der Basiswährung. ${spotNote}`
-    + (baseAsset && quoteAsset ? ` Gehandelt wird ${baseAsset} gegen ${quoteAsset}.` : '');
+export function turnoverHelp(providerId?: string, marketType?: string, baseAsset?: string, quoteAsset?: string): string {
+  const bybitNote = providerId === 'bybit'
+    ? 'Umsatz laut Bybit V5 Get Kline: bei linearen Verträgen in der Kurswährung, bei inversen Verträgen in der Basiswährung. '
+      + (marketType === 'crypto-spot'
+        ? 'Für Bybit-Spotkerzen gibt die V5-Dokumentation keine eigene Turnover-Einheit an; sie bleibt hier bewusst offen.'
+        : 'Die Einheit richtet sich nach der jeweiligen Marktart des Anbieters.')
+    : 'Die Turnover-Einheit wird vom gewählten Anbieter bestimmt und ist hier nicht verifiziert; die Bybit-V5-Dokumentation gilt nur für Bybit-Instrumente.';
+  return bybitNote + (baseAsset && quoteAsset ? ` Gehandelt wird ${baseAsset} gegen ${quoteAsset}.` : '');
 }
 
 export const KLINE_SOURCE: SourceLink = {

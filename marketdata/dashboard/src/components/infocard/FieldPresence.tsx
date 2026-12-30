@@ -11,7 +11,7 @@ import { SkeletonLine } from './Skeleton';
 // Hilfe an einem Ort (plan §3). WHY die Auswahl ist dieselbe wie die
 // Ladeauswahl: kein getrennter Export-Zustand, keine stille Auslassung.
 export function FieldPresence({
-  offered, selected, toggleField, stock, loading, error, locked, marketType, baseAsset, quoteAsset,
+  offered, selected, toggleField, stock, loading, error, locked, providerId, marketType, baseAsset, quoteAsset,
 }: {
   offered: OfferedFields;
   selected: string[];
@@ -20,6 +20,7 @@ export function FieldPresence({
   loading: boolean;
   error?: string;
   locked: boolean;
+  providerId?: string;
   marketType?: string;
   baseAsset?: string;
   quoteAsset?: string;
@@ -44,7 +45,7 @@ export function FieldPresence({
       )}
       <div style={{ display: 'grid', gap: 3 }}>
         {offered.available.map((name) => {
-          const st = stock?.fields.find((f) => f.field === name);
+          const st = stock?.fields?.find((f) => f.field === name);
           const blocked = offered.blocked.find((b) => b.field === name);
           const unit = offered.units[name];
           const tone = blocked ? 'md-warn'
@@ -64,9 +65,9 @@ export function FieldPresence({
               {unit && <span className="md-label" style={{ textTransform: 'none' }}>Einheit: {unit}</span>}
               {name === 'turnover' && (
                 <span className="md-context-row" style={{ display: 'inline-flex' }}>
-                  <ContextHelp topic="Umsatz (turnover) · Quelle Bybit V5 Get Kline">
-                    {turnoverHelp(marketType, baseAsset, quoteAsset)}{' '}
-                    <a href={KLINE_SOURCE.url} target="_blank" rel="noreferrer">{KLINE_SOURCE.label}</a>
+                  <ContextHelp topic="Umsatz (turnover)">
+                    {turnoverHelp(providerId, marketType, baseAsset, quoteAsset)}
+                    {providerId === 'bybit' && <> <a href={KLINE_SOURCE.url} target="_blank" rel="noreferrer">{KLINE_SOURCE.label}</a></>}
                   </ContextHelp>
                 </span>
               )}
