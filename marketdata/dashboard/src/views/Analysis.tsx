@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { DataTable, StateBox, useOp, UtcRangePicker } from '../components/Common';
+import { SnapshotPicker } from '../components/SnapshotPicker';
 import { ContextHelp } from '../components/ContextHelp';
 import { selectionParts, call } from '../api';
 import type { QualityRow, ViewProps } from './types';
@@ -27,10 +28,16 @@ export function AnalysisView({ cfg, sel, patch }: ViewProps) {
   const [metrics, setMetrics] = useState<string[]>(['slot-coverage', 'field-missing']);
   const [compare, setCompare] = useState(false);
   const [msg, setMsg] = useState('');
+  // WHY explicit range/timeAxis instead of selectionParts (Befund B4):
+  // selectionParts also carries `raster`, which profile_get/compare_get
+  // reject as unknown field (operations.go analysisBase has no raster —
+  // only chart_get/indicator_get take it). Sending it made every
+  // analysis fail with INVALID_INPUT in the browser.
   const params = {
     snapshotId: sel.snapshotId,
     seriesIds: compare ? [sel.seriesId, 'series_2'] : (sel.seriesId ? [sel.seriesId] : []),
-    ...selectionParts(sel), metricIds: metrics, groupBy: 'series',
+    range: { start: sel.rangeStart, end: sel.rangeEnd }, timeAxis: sel.timeAxis,
+    metricIds: metrics, groupBy: 'series',
   };
   const q = useOp<QualData>(cfg, sel, compare ? 'compare_get' : 'profile_get', params, Boolean(sel.seriesId));
   const saveRecipe = async () => {
@@ -47,6 +54,7 @@ export function AnalysisView({ cfg, sel, patch }: ViewProps) {
   };
   return (
     <div style={{ display: 'grid', gap: 12 }}>
+      <SnapshotPicker cfg={cfg} sel={sel} patch={patch} />
       <UtcRangePicker start={sel.rangeStart} end={sel.rangeEnd}
         onChange={(rangeStart, rangeEnd) => patch({ rangeStart, rangeEnd })} />
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -59,7 +67,11 @@ export function AnalysisView({ cfg, sel, patch }: ViewProps) {
           </div>;
         })}
         <label><input type="checkbox" checked={compare} onChange={(e) => setCompare(e.target.checked)} /> Vergleich A/B</label>
-        <button className="md-btn" onClick={saveRecipe}>Rezept speichern</button>
+        {/* WHY disabled without snapshot: recipe_preview answered
+            "snapshot not found:" for the empty id (Befund B4) — the
+            picker above is the handoff; until a stand exists the
+            action must stay visibly locked, not fail silently. */}
+        <button className="md-btn" disabled={!sel.snapshotId} onClick={saveRecipe}>Rezept speichern</button>
         {msg && <span className="md-warn">{msg}</span>}
       </div>
       <StateBox query={q} empty={!q.data?.rows.length} />
@@ -112,6 +124,7 @@ export function CurationView({ cfg, sel, patch }: ViewProps) {
   };
   return (
     <div style={{ display: 'grid', gap: 12 }}>
+      <SnapshotPicker cfg={cfg} sel={sel} patch={patch} />
       <UtcRangePicker start={sel.rangeStart} end={sel.rangeEnd}
         onChange={(rangeStart, rangeEnd) => { setPreview(null); patch({ rangeStart, rangeEnd }); }} />
       <div style={{ display: 'flex', gap: 8 }}>

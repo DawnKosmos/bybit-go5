@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { StateBox, useOp, UtcRangePicker } from '../components/Common';
+import { SnapshotPicker } from '../components/SnapshotPicker';
 import { selectionParts } from '../api';
 import { ContextHelp } from '../components/ContextHelp';
 import type { ChartSeries, ViewProps } from './types';
@@ -26,6 +27,9 @@ export function ChartView({ cfg, sel, patch }: ViewProps) {
     }, Boolean(sel.seriesId && sel.snapshotId));
   return (
     <div style={{ display: 'grid', gap: 12 }}>
+      {/* WHY picker here too (Befund B3): chart queries require a
+          snapshotId; without the handoff the chart stayed empty. */}
+      <SnapshotPicker cfg={cfg} sel={sel} patch={patch} />
       <UtcRangePicker start={sel.rangeStart} end={sel.rangeEnd}
         onChange={(rangeStart, rangeEnd) => patch({ rangeStart, rangeEnd })} />
       <div className="md-chart-tools">

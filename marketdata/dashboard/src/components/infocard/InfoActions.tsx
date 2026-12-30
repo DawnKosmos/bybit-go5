@@ -7,10 +7,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { call, type DashboardConfig } from '../../api';
 import { LoadSection } from './ActionSections';
-import { TERMINAL } from './exportflow';
+import { downloadVerified, storeExport, TERMINAL } from './exportflow';
 import { errLabel } from './file';
 import { profileLoadGates, type ProfileStockResult } from './profile';
-import type { RangeParam } from './model';
+import { resolveSnapshots, type RangeParam, type SnapshotInfo } from './model';
+import type { PreviewResp } from './types';
 import type { JobResp } from './types';
 
 export interface InfoActionsProps {
@@ -41,6 +42,7 @@ export function InfoActions(props: InfoActionsProps) {
   const [job, setJob] = useState<{ jobId: string; strategy: string; state: string; error?: string } | null>(null);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const [dlBusy, setDlBusy] = useState(false);
 
   const genRef = useRef(0);
   const keyRef = useRef(loadBaseKey);
@@ -54,7 +56,7 @@ export function InfoActions(props: InfoActionsProps) {
   // gehören exakt an den gestarteten Zielstand (plan §4.4).
   useEffect(() => {
     genRef.current += 1;
-    setRunning(undefined); setJob(null); setMessage(''); setError('');
+    setRunning(undefined); setJob(null); setMessage(''); setError(''); setDlBusy(false);
   }, [loadBaseKey]);
   const current = (gen: number, myKey: string) =>
     aliveRef.current && genRef.current === gen && keyRef.current === myKey;
@@ -106,6 +108,45 @@ export function InfoActions(props: InfoActionsProps) {
     }
   };
 
+  // WHY this download lives here (Befund B3): exportflow.ts implemented
+  // storeExport/downloadVerified but was never wired to the active
+  // card, so "no download button in the infocard" was the honest
+  // browser result. The flow reuses the tested pieces only:
+  // snapshots_list -> resolveSnapshots(latest) -> export_preview ->
+  // storeExport (catalog-confirmed) -> downloadVerified (hash-checked
+  // bytes saved in the browser). Nothing is downloaded from a preview
+  // alone; a stale selection aborts via the same generation guard.
+  const download = async () => {
+    if (dlBusy || running) return;
+    const gen = genRef.current;
+    const myKey = loadBaseKey;
+    setDlBusy(true); setMessage(''); setError('');
+    try {
+      const snaps = await call<{ items?: SnapshotInfo[] }>(cfg, 'snapshots_list', { seriesId });
+      if (!current(gen, myKey)) return;
+      const resolved = resolveSnapshots(snaps.items ?? [], range.start, range.end, 'latest');
+      if (!resolved.ids.length) {
+        throw new Error(resolved.note ?? 'Kein Stand im gewählten Zeitraum — zuerst Daten laden.');
+      }
+      const preview = await call<PreviewResp>(cfg, 'export_preview', {
+        profile, snapshotIds: resolved.ids, range, fieldIds: selected, recipe: {},
+      });
+      if (!current(gen, myKey)) return;
+      const stored = await storeExport(cfg, preview, () => current(gen, myKey));
+      if (!stored || !current(gen, myKey)) return;
+      const done = await downloadVerified(cfg, stored.sha256, stored.size, profile);
+      if (!current(gen, myKey)) return;
+      setMessage(`Datei heruntergeladen: ${done.fileName} (${done.size} Bytes, Prüfsumme im Katalog bestätigt).`);
+    } catch (e) {
+      if (current(gen, myKey)) setError(errLabel(e));
+    } finally {
+      if (current(gen, myKey)) setDlBusy(false);
+    }
+  };
+
+  const dlDisabled = dlBusy || Boolean(running) || stockLoading || Boolean(bindingReason)
+    || !stock || stock.rows === 0;
+
   return (
     <div style={{ display: 'grid', gap: 10 }}>
       <div className="md-label">Ladeaktionen für Profil {profile}</div>
@@ -118,6 +159,20 @@ export function InfoActions(props: InfoActionsProps) {
         runMissing={() => { void run('missing'); }}
         runFull={() => { void run('full'); }}
       />
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+        <button className="md-btn" disabled={dlDisabled} onClick={() => { void download(); }}>
+          {dlBusy ? 'Datei wird erstellt …' : 'Datei herunterladen'}
+        </button>
+        {/* WHY visible lock reason: a silent disabled button reads as
+            broken (the B3 symptom); the reason names the next step. */}
+        {dlDisabled && !dlBusy && (
+          <span className="md-label" role="status">
+            {bindingReason ?? (stockLoading ? 'Bestand wird geprüft …'
+              : !stock || stock.rows === 0 ? 'Erst Daten in den Bestand laden.'
+              : running ? 'Ladejob läuft …' : '')}
+          </span>
+        )}
+      </div>
     </div>
   );
 }
