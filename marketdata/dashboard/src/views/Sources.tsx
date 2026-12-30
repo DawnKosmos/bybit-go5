@@ -80,7 +80,7 @@ export function SourcesView({ cfg, sel, patch }: ViewProps) {
   );
   return (
     <div style={{ display: 'grid', gap: 12 }}>
-      <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
         <span className="md-label">Quellen</span>
         <StateBox query={caps} empty={!caps.data?.items.length} />
         <select aria-label="provider" value={sel.providerId} onChange={(e) => capSel.setProvider(e.target.value)}>
@@ -111,7 +111,7 @@ export function SourcesView({ cfg, sel, patch }: ViewProps) {
       <div
         ref={scrollRef}
         className="tabular"
-        style={{ maxHeight: 560, overflow: 'auto', border: '1px solid var(--line)', overflowAnchor: 'none' }}
+        style={{ maxHeight: 560, maxWidth: '100%', overflow: 'auto', border: '1px solid var(--line)', overflowAnchor: 'none' }}
         onKeyDown={(e) => { if (e.key === 'Escape' && openId) closeCard(openId); }}
       >
         <div className="md-table" style={{ position: 'sticky', top: 0, zIndex: 1, background: 'var(--surface)' }}>

@@ -87,9 +87,22 @@ body { font: 13px/1.45 ui-sans-serif, system-ui, -apple-system, sans-serif; }
 }
 @media (max-width: 768px) {
   .md-shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto 1fr auto; }
-  .md-nav { grid-row: 1; display: flex; gap: 4px; overflow-x: auto; }
-  .md-top, .md-main, .md-jobs { grid-column: 1; }
+  /* WHY B1: the narrow screen previously overflowed the main column
+     (scrollWidth 681/clientWidth 574) because row flex containers and
+     the 590px instrument list could not shrink. Every shell child gets
+     min-width:0 so its own overflow scrolls internally, never the
+     whole main area; the 9 tabs switch to a compact two-column grid. */
+  .md-nav { grid-row: 1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; overflow-x: hidden; }
+  .md-nav .md-btn { width: 100%; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .md-top, .md-main, .md-jobs { grid-column: 1; min-width: 0; }
   .md-main { grid-row: 3; }
+  .md-main > *, .md-top > *, .md-jobs > * { min-width: 0; max-width: 100%; }
+  .md-main div[style*="display: flex"], .md-top div[style*="display: flex"] {
+    flex-wrap: wrap;
+  }
+  .md-main select, .md-top select, .md-main input {
+    max-width: 100%; min-width: 0;
+  }
 }
 @media (max-width: 1280px) { .md-desktop-inspector { display: none; } }
 @media (min-width: 1281px) { .md-top { grid-column: 2 / 4; } }
