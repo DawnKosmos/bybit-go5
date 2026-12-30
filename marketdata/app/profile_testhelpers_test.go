@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/DawnKosmos/bybit-go5/marketdata/app"
-	"github.com/DawnKosmos/bybit-go5/marketdata/compute"
 	"github.com/DawnKosmos/bybit-go5/marketdata/domain"
 	"github.com/DawnKosmos/bybit-go5/marketdata/outputs"
 	"github.com/DawnKosmos/bybit-go5/marketdata/storage"
@@ -19,10 +18,6 @@ import (
 
 func storageWriteBarsParquet(w io.Writer, bars []domain.Bar) error {
 	return storage.WriteBarsParquet(w, bars)
-}
-
-func storageWriteMLParquet(w io.Writer, examples []compute.MLExample) error {
-	return storage.WriteMLParquet(w, examples)
 }
 
 func publishBars(t *testing.T, r *rig, jobID, snapID string, at time.Time, bars []domain.Bar) {
@@ -73,25 +68,6 @@ func publishSeedPublication(t *testing.T, r *rig, profile string, rows []app.Pro
 	case app.ProfileParquet:
 		var buf bytes.Buffer
 		err = storage.WriteBarsParquet(&buf, bars)
-		data = buf.Bytes()
-	case app.ProfileMLParquet:
-		var buf bytes.Buffer
-		examples := make([]compute.MLExample, 0, len(bars))
-		for _, b := range bars {
-			ex := compute.MLExample{SeriesID: b.SeriesID, DecisionTime: b.OpenTime,
-				FeatureStart: b.OpenTime, FeatureBars: 1, Mode: "bar", Features: map[string]*string{}}
-			for name, v := range map[string]string{
-				"open": b.Open, "high": b.High, "low": b.Low,
-				"close": b.Close, "volume": b.Volume, "turnover": b.Turnover,
-			} {
-				if b.Presence[name] == domain.Present {
-					val := v
-					ex.Features[name] = &val
-				}
-			}
-			examples = append(examples, ex)
-		}
-		err = storage.WriteMLParquet(&buf, examples)
 		data = buf.Bytes()
 	}
 	if err != nil {

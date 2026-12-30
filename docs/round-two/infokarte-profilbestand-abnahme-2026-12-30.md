@@ -34,6 +34,17 @@ Die Karte nutzt ausschließlich `profile_stock_get` für Balken und Feldbelegung
 
 Die zunächst gesetzte 100-Request-/512-MiB-Schranke wurde entfernt (`app/profile_fetch.go`, `app/profile_load.go`, `app/operations.go`, `InfoActions.tsx`). `profile_load` akzeptiert keinen `budget`-Parameter mehr; der Worker publiziert und checkpointet jede Provider-Seite im Parquet-Katalog, und ein erneuter Lauf lädt ausschließlich die verbleibenden Daten nach. Belege: `TestProfileLoadHasNoSelfImposedRequestBudget` (108 Seiten ohne `LIMIT`) und `TestProfileLoadResumesRemainingPagesFromCatalogAfterAbort` (Abbruch nach 2/3 Seiten → Fortsetzung holt genau 1 Seite). Reflexion und Grundsatz: [`keine-selbstgesetzten-budgets.md`](keine-selbstgesetzten-budgets.md).
 
+## Nachtrag · NetworkError beim Laden/Download und ml-parquet (30.12.2026)
+
+**Ursache:** Live-Versuch erzeugte 10 `http: panic serving`-Einträge um 01:59:08 im Serverlog. Ein Anbieter lieferte eine gültige, aber leere Seite (0 Bars, kein Fehler). `parquet-go` leitet das Schema erst beim ersten `Write` ab; `WriteBarsParquet` rief bei 0 Zeilen `Close()` auf einem nil-`ColumnWriters` auf (`storage/parquet.go:184`), sowohl aus `PublishBarsPage` als auch aus `renderProfileArtifact`. `net/http` schloss darauf die TCP-Verbindung ohne Antwort — im Browser ausschließlich `NetworkError when attempting to fetch resource`. Der betroffene Fetch-Job blieb `running` und wurde beim Neustart sichtbar als `failed · interrupted by restart` rekonstruiert.
+
+**Umsetzung:**
+- `storage/parquet.go` und `storage/ml_parquet.go` deklarieren das Schema explizit (`parquet.SchemaOf(barRow{})` / `parquet.SchemaOf(mlRow{})`): auch 0 Zeilen ergeben ein gültiges, lesbares Parquet-Objekt. Katalog, Zielpublikation und Checkpoint werden immer erzeugt, wenn sie fehlen, und sonst nur aktualisiert.
+- `transport/http.go` fängt unerwartete Panics sichtbar ab (Log + HTTP 503 `STORAGE_BLOCKED` als JSON), statt die Verbindung abzubrechen.
+- `ml-parquet` ist eine datensatzspezifische A6-ML-Projektion (`MLExample` mit `FeatureBars: 1`, `Mode: "bar"`), kein allgemeines Infokarten-Downloadprofil. Die Karte bietet nur `parquet` und `new-csv` an (`app.InfocardProfiles`, `PROFILES`); `outputs.DatasetProfiles`, A6-Export/Curate, `storage.WriteMLParquet` und externe Schnittstellen bleiben unverändert.
+
+**Belege:** `TestWriteBarsParquetEmptyCreatesValidArtifact`, `TestWriteMLParquetEmptyCreatesValidArtifact`, `TestProfileLoadWithEmptyProviderPageCreatesCatalogAndUpdatesOnLaterLoad` (leere Seite erzeugt Publikation, späterer Lauf füllt ohne Duplikat), `TestInfocardProfilesExcludeMLParquetButA6DatasetProfilesStayIntact`, `TestHandlerPanicReturnsVisibleErrorEnvelope`, Dashboard-Test `infocard offers only parquet and new-csv`. `go test ./...`, `go vet ./...`, `npm test` (46/46), `npm run build` grün. Sichtbare Chromium-Abnahme: „Vollständig laden" → `succeeded`, 60 Datensätze im Ziel, `ERRORS: []`, kein Panic im Serverlog.
+
 ## Verbleibende Einschränkungen
 
 - Echte Provider-Live-Abnahme bleibt offen: `api.bybit.com` liefert vom aktuellen Egress CloudFront 403 (historisch). Alle obigen Lade- und Bestandsnachweise stammen aus simulierten Anbieter- und echten CAS-/SQLite-/Parquet-/CSV-Tests.

@@ -16,14 +16,18 @@ import (
 	"strings"
 
 	"github.com/DawnKosmos/bybit-go5/marketdata/domain"
-	"github.com/DawnKosmos/bybit-go5/marketdata/outputs"
 )
 
 const (
-	ProfileParquet   = "parquet"
-	ProfileNewCSV    = "new-csv"
-	ProfileMLParquet = "ml-parquet"
+	ProfileParquet = "parquet"
+	ProfileNewCSV  = "new-csv"
 )
+
+// WHY ml-parquet is an A6 dataset-specific ML-example format (feature bars,
+// labels, splits), not a general infocard download profile. The infocard
+// offers only the two market-data profiles; outputs.DatasetProfiles and
+// A6 export/curate are intentionally unchanged (plan §1, other views intact).
+var InfocardProfiles = map[string]bool{ProfileParquet: true, ProfileNewCSV: true}
 
 // ProfileTarget is the unique durable identity of an infocard profile.
 // WHY Range is excluded: publications carry their own half-open [start,end)
@@ -70,22 +74,17 @@ var barFieldUnits = map[string]string{
 	"volume": "base", "turnover": "quote",
 }
 
-// ProfileFieldRules returns the storage rules for a profile.
-// WHY ml-parquet uses the fixed ML feature schema: openTime/seriesId
-// plus the six bar fields; all other columns are rejected, never omitted.
+// ProfileFieldRules returns the storage rules for an infocard profile.
+// WHY both profiles share openTime/seriesId plus the six bar fields;
+// other columns are rejected by the target resolver, never silently dropped.
 func ProfileFieldRules(profile string) []ProfileFieldRule {
 	fields := []string{"openTime", "seriesId", "open", "high", "low", "close", "volume", "turnover"}
 	out := make([]ProfileFieldRule, 0, len(fields))
 	for _, f := range fields {
 		rule := ProfileFieldRule{Field: f, Storable: true, Unit: barFieldUnits[f]}
-		if profile != ProfileParquet && profile != ProfileNewCSV && profile != ProfileMLParquet {
+		if !InfocardProfiles[profile] {
 			rule.Storable = false
 			rule.Reason = "unbekanntes Profil: " + profile
-		}
-		if profile == ProfileMLParquet && f == "seriesId" {
-			// ML examples carry series_id as metadata, not as a feature;
-			// the column is still stored and therefore selectable.
-			rule.Unit = "ID (ML-Metadatum)"
 		}
 		out = append(out, rule)
 	}
@@ -118,7 +117,7 @@ type ProfileTargetParams struct {
 // unbound series never inherits Bybit or the parquet profile by default;
 // the caller gets the concrete reason instead of a wrong stock.
 func (s *Service) ResolveProfileTarget(p ProfileTargetParams) (ProfileTarget, string) {
-	if !outputs.DatasetProfiles[p.Profile] {
+	if !InfocardProfiles[p.Profile] {
 		return ProfileTarget{}, fmt.Sprintf("Profil %q wird nicht unterstützt", p.Profile)
 	}
 	if strings.TrimSpace(p.SeriesID) == "" {

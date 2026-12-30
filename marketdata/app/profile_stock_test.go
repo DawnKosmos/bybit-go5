@@ -56,7 +56,6 @@ func newProfileRig(t *testing.T) *rig {
 	r.svc.ExportPlans = r.store
 	r.svc.ProfileStock = r.store
 	r.svc.ParquetWriter = storageWriteBarsParquet
-	r.svc.MLWriter = storageWriteMLParquet
 	if err := r.store.RegisterDiscoveredInstruments([]app.InstrumentInfo{{
 		InstrumentID: stockSeries, Symbol: "BTCUSDT",
 		ProviderID: "bybit", CapabilityID: stockCap, SeriesID: stockSeries,
@@ -96,24 +95,22 @@ func stockResult(t *testing.T, r *rig, params map[string]any) app.ProfileStockRe
 	return env.Result.(app.ProfileStockResult)
 }
 
-func TestProfileStockThreeIndependentProfilesAndRawDoesNotCount(t *testing.T) {
+func TestProfileStockIndependentProfilesAndRawDoesNotCount(t *testing.T) {
 	r := newProfileRig(t)
-	// Rohdaten/Bar-Katalog alleine belegt KEINEN Bestand in new-csv/ml-parquet.
+	// Rohdaten/Bar-Katalog alleine belegt KEINEN Bestand in new-csv.
 	publishBars(t, r, "job_seed", "snap_seed", t0, []domain.Bar{testBar(stockSeries, t0), testBar(stockSeries, t0.Add(time.Minute))})
-	for _, p := range []string{"new-csv", "ml-parquet"} {
-		got := stockResult(t, r, stockParams(p, "", 0, 10))
-		if got.Status != "empty" || got.Rows != 0 {
-			t.Fatalf("%s: expected empty stock without publication, got %s rows=%d", p, got.Status, got.Rows)
-		}
+	csv := stockResult(t, r, stockParams("new-csv", "", 0, 10))
+	if csv.Status != "empty" || csv.Rows != 0 {
+		t.Fatalf("new-csv: expected empty stock without publication, got %s rows=%d", csv.Status, csv.Rows)
 	}
 	parquet := stockResult(t, r, stockParams("parquet", "", 0, 10))
 	if parquet.Status != "ready" || parquet.Rows != 2 || parquet.Expected != 10 {
 		t.Fatalf("parquet baseline: %s rows=%d expected=%d", parquet.Status, parquet.Rows, parquet.Expected)
 	}
-	// Drei Profile mit unterschiedlichem Bestand: A=10/10, B=6/10, C=0.
+	// Zwei unabhängige Profile mit unterschiedlichem Bestand: A=10/10, B=6/10.
 	publishProfileRows(t, r, "parquet", 10, 0)
 	publishProfileRows(t, r, "new-csv", 6, 0)
-	want := map[string]int{"parquet": 10, "new-csv": 6, "ml-parquet": 0}
+	want := map[string]int{"parquet": 10, "new-csv": 6}
 	for p, rows := range want {
 		got := stockResult(t, r, stockParams(p, "", 0, 10))
 		if got.Rows != rows {
@@ -158,10 +155,6 @@ func TestProfileLoadMissingPreservesOtherProfilesAndValidValues(t *testing.T) {
 	parquetAfter := stockResult(t, r, stockParams("parquet", "", 0, 10))
 	if parquetAfter.Rows != before.Rows || len(parquetAfter.Signatures) != len(before.Signatures) {
 		t.Fatalf("parquet profile changed by new-csv load: %d -> %d", before.Rows, parquetAfter.Rows)
-	}
-	ml := stockResult(t, r, stockParams("ml-parquet", "", 0, 10))
-	if ml.Rows != 0 {
-		t.Fatalf("ml-parquet changed by new-csv load: %d", ml.Rows)
 	}
 }
 

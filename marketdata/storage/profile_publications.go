@@ -156,31 +156,6 @@ func (s *Store) ReadProfileRows(profile, hash string, order int64) ([]app.Profil
 			out = append(out, barToProfileRow(b, hash, order))
 		}
 		return out, nil
-	case app.ProfileMLParquet:
-		examples, err := ReadMLParquetBytes(data)
-		if err != nil {
-			return nil, err
-		}
-		out := make([]app.ProfileRow, 0, len(examples))
-		for _, ex := range examples {
-			row := app.ProfileRow{
-				SeriesID: ex.SeriesID, OpenTime: ex.DecisionTime,
-				Fields: map[string]string{"openTime": domain.FormatUTC(ex.DecisionTime), "seriesId": ex.SeriesID},
-				Presence: map[string]domain.Presence{
-					"openTime": domain.Present, "seriesId": domain.Present,
-				},
-				Source: hash, Order: order,
-			}
-			for name, v := range ex.Features {
-				if v == nil {
-					row.Presence[name] = domain.Null
-					continue
-				}
-				row.Fields[name], row.Presence[name] = *v, domain.Present
-			}
-			out = append(out, row)
-		}
-		return out, nil
 	}
 	return nil, fmt.Errorf("unsupported profile %q", profile)
 }

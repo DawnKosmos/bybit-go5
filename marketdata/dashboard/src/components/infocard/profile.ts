@@ -4,10 +4,11 @@
 // deterministisch gegen denselben Zielstand testbar sein (TDD, WHY-in-Code).
 import type { FieldInfo, RangeParam } from './model';
 
+// WHY ml-parquet ist eine datensatzspezifische A6-ML-Projektion, kein
+// allgemeines Infokarten-Downloadprofil; A6-Export/Curate bleiben unberührt.
 export const PROFILES = [
   { id: 'parquet', label: 'parquet' },
   { id: 'new-csv', label: 'new-csv (CSV)' },
-  { id: 'ml-parquet', label: 'ml-parquet (ML-Datensätze)' },
 ] as const;
 
 export interface ProfileTarget {

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net/http"
 
 	"github.com/DawnKosmos/bybit-go5/marketdata/app"
@@ -22,6 +23,20 @@ type ActorResolver func(r *http.Request) app.Actor
 func NewHandler(svc *app.Service, resolve ActorResolver) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/v1/", func(w http.ResponseWriter, r *http.Request) {
+		// WHY sichtbarer Fehler statt abgebrochener Verbindung: net/http
+		// schließt bei einem Panic die TCP-Verbindung ohne Antwort, was im
+		// Browser nur als „NetworkError when attempting to fetch resource"
+		// erscheint. Ein unerwarteter Panic wird geloggt und als Fachfehler
+		// mit Code sichtbar zurückgegeben (kein Verschweigen der Ursache).
+		defer func() {
+			if v := recover(); v != nil {
+				log.Printf("api/v1 panic in %s: %v", r.URL.Path, v)
+				writeErr(w, &domain.AppError{
+					Code: domain.ErrStorageBlocked,
+					Message: "unerwarteter interner Fehler; Ursache im Serverlog",
+				})
+			}
+		}()
 		op := r.URL.Path[len("/api/v1/"):]
 		if r.Method != http.MethodPost {
 			writeErr(w, &domain.AppError{Code: domain.ErrInvalidInput, Message: "POST required"})

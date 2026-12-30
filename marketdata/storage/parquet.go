@@ -144,7 +144,12 @@ func encodeField(b domain.Bar, name string) (*[16]byte, error) {
 // WriteBarsParquet writes validated PT1M bars as one immutable Parquet
 // object. The caller seals it through the CAS/journal path (A2).
 func WriteBarsParquet(w io.Writer, bars []domain.Bar) error {
-	pw := parquet.NewWriter(w, parquet.Compression(&parquet.Snappy))
+	// WHY explizites Schema: parquet-go leitet das Schema sonst erst beim
+	// ersten Write ab; bei einer leeren Provider-Seite (0 Bars) stürzte
+	// Close() über ein nil-ColumnWriters ab und riss die HTTP-Verbindung ab.
+	// Mit deklariertem Schema entsteht immer ein gültiges, lesbares
+	// Parquet-Objekt (Katalog/Ziel wird erzeugt oder aktualisiert).
+	pw := parquet.NewWriter(w, parquet.SchemaOf(barRow{}), parquet.Compression(&parquet.Snappy))
 	for _, b := range bars {
 		if err := b.Validate(domain.IntervalPT1M); err != nil {
 			return err

@@ -7,13 +7,11 @@ package app
 // stored stock (plan infokarte-profilbestand §4).
 
 import (
-	"bytes"
 	"fmt"
 	"sort"
 	"strings"
 	"time"
 
-	"github.com/DawnKosmos/bybit-go5/marketdata/compute"
 	"github.com/DawnKosmos/bybit-go5/marketdata/domain"
 	"github.com/DawnKosmos/bybit-go5/marketdata/outputs"
 )
@@ -140,8 +138,8 @@ func cloneStringPresence(m map[string]domain.Presence) map[string]domain.Presenc
 }
 
 // renderProfileArtifact writes the merged rows in the exact selected
-// profile format. WHY explicit format switch: ml-parquet uses the ML
-// example schema, not the bar parquet schema (04 F5).
+// infocard profile format. WHY explicit format switch: new-csv and parquet
+// use different schemas; an empty row set still writes a valid artifact.
 func (s *Service) renderProfileArtifact(target ProfileTarget, rows []ProfileRow) ([]byte, error) {
 	iv := domain.Interval(target.Interval)
 	bars := make([]domain.Bar, 0, len(rows))
@@ -161,34 +159,6 @@ func (s *Service) renderProfileArtifact(target ProfileTarget, rows []ProfileRow)
 			return nil, fmt.Errorf("Parquet-Writer nicht konfiguriert")
 		}
 		return outputs.WriteParquet(bars, s.ParquetWriter)
-	case ProfileMLParquet:
-		if s.MLWriter == nil {
-			return nil, fmt.Errorf("ML-Parquet-Writer nicht konfiguriert")
-		}
-		examples := make([]compute.MLExample, 0, len(bars))
-		for _, b := range bars {
-			ex := compute.MLExample{
-				SeriesID: b.SeriesID, DecisionTime: b.OpenTime,
-				FeatureStart: b.OpenTime, FeatureBars: 1, Mode: "bar",
-				Features: map[string]*string{},
-			}
-			vals := map[string]string{
-				"open": b.Open, "high": b.High, "low": b.Low,
-				"close": b.Close, "volume": b.Volume, "turnover": b.Turnover,
-			}
-			for name, v := range vals {
-				if b.Presence[name] == domain.Present {
-					val := v
-					ex.Features[name] = &val
-				}
-			}
-			examples = append(examples, ex)
-		}
-		var buf bytes.Buffer
-		if err := s.MLWriter(&buf, examples); err != nil {
-			return nil, err
-		}
-		return buf.Bytes(), nil
 	}
 	return nil, fmt.Errorf("unbekanntes Profil %q", target.Profile)
 }

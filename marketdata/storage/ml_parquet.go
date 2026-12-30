@@ -51,7 +51,10 @@ func encodeDecimalStr(v *string) (*[16]byte, error) {
 // manifest only). Feature fields outside the six bar fields are an
 // error at the caller, never silently dropped here.
 func WriteMLParquet(w io.Writer, examples []compute.MLExample) error {
-	pw := parquet.NewWriter(w, parquet.Compression(&parquet.Snappy))
+	// WHY explizites Schema wie in WriteBarsParquet: eine leere Beispielmenge
+	// darf keinen nil-ColumnWriters-Panic beim Close erzeugen, sondern
+	// schreibt ein gültiges Parquet-Objekt mit festem Schema.
+	pw := parquet.NewWriter(w, parquet.SchemaOf(mlRow{}), parquet.Compression(&parquet.Snappy))
 	for _, ex := range examples {
 		row := mlRow{
 			DecisionTimeMs: ex.DecisionTime.UnixMilli(),

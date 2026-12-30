@@ -61,6 +61,27 @@ func TestParquetBarsRoundtrip(t *testing.T) {
 	}
 }
 
+// WHY parquet-go infers its schema on the first Write; without an explicit
+// schema, Close() panics on zero rows. An empty provider page must still
+// produce a valid, readable Parquet artifact so the catalog is created or
+// updated instead of tearing down the HTTP connection.
+func TestWriteBarsParquetEmptyCreatesValidArtifact(t *testing.T) {
+	var buf bytes.Buffer
+	if err := WriteBarsParquet(&buf, nil); err != nil {
+		t.Fatalf("empty bars parquet: %v", err)
+	}
+	if buf.Len() < 4 || string(buf.Bytes()[buf.Len()-4:]) != "PAR1" {
+		t.Fatalf("empty bars artifact is not parquet (%d bytes)", buf.Len())
+	}
+	got, err := ReadBarsParquetBytes(buf.Bytes())
+	if err != nil {
+		t.Fatalf("read empty bars parquet: %v", err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("empty artifact decoded %d rows", len(got))
+	}
+}
+
 func mustCanon(t *testing.T, s string) string {
 	t.Helper()
 	c, err := domain.CanonicalDecimal(s)

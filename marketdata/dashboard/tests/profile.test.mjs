@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   effectiveSelectedFields, fieldOccupancyText, hasMissingWork, offeredProfileFields,
-  profileLoadGates, profileSelectionKey, profileStockDisplay, stockIsLoading,
+  PROFILES, profileLoadGates, profileSelectionKey, profileStockDisplay, stockIsLoading,
 } from '../src/components/infocard/profile.ts';
 
 const catalog = [
@@ -27,6 +27,12 @@ const stock = (over = {}) => ({
   status: 'ready', reason: '', rows: 10, duplicates: 0, occupied: [], expectedSlots: 10, observedSlots: 10,
   denominatorOk: true, gaps: [], coverage: '1', listingState: 'confirmed', signatures: [], fields: [], publications: [], fieldRules: rules,
   ...over,
+});
+
+// WHY ml-parquet ist eine datensatzspezifische A6-Projektion, kein
+// allgemeines Infokarten-Ziel; die Karte bietet genau zwei Profile an.
+test('infocard offers only parquet and new-csv', () => {
+  assert.deepEqual(PROFILES.map((p) => p.id), ['parquet', 'new-csv']);
 });
 
 test('profileSelectionKey binds every target dimension', () => {
