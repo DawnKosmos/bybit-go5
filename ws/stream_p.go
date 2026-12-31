@@ -12,7 +12,13 @@ import (
 
 // heartBeat pings the WSS Endpoint every 20 secs, to keep the Connection Alive
 func (s *Stream) heartBeat() {
+	// WHY snapshot: start() replaces heartCancel on reconnect; reading
+	// the field unsynchronized races that assignment.
+	s.mu.RLock()
+	cancel := s.heartCancel
+	s.mu.RUnlock()
 	t := time.NewTicker(20 * time.Second)
+	defer t.Stop()
 	for {
 		select {
 		case <-t.C:
@@ -20,7 +26,7 @@ func (s *Stream) heartBeat() {
 			if err != nil {
 				fmt.Println(err)
 			}
-		case <-s.heartCancel:
+		case <-cancel:
 			return
 		}
 	}
@@ -41,17 +47,22 @@ func (s *Stream) setIsConnected(state bool) {
 }
 
 func (s *Stream) IsConnected() bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	return s.isConnected
 }
 
 func (s *Stream) reconnect() {
+	s.mu.RLock()
 	notify := s.disconnect
+	heartCancel := s.heartCancel
+	s.mu.RUnlock()
 	<-notify
 	s.setIsConnected(false)
 	log.Println("disconnect, reconnect...")
-	close(s.heartCancel)
+	if heartCancel != nil {
+		close(heartCancel)
+	}
 	time.Sleep(1 * time.Second)
 	if err := s.start(); s.debugMode && err != nil {
 		log.Println(err)
@@ -71,6 +82,10 @@ func (s *Stream) manageSubscription(op string, reqId string) {
 		log.Println(op, reqId)
 	}
 
+	// WHY mu: Read calls this while GetSubscriptions/resubscribe read
+	// the same map from other goroutines (concurrent map writes crash).
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	switch op {
 	case "subscribe":
 		s.subscriptions[reqId] = void

@@ -1,36 +1,30 @@
 package bybit
 
+// WHY no api_key_live.txt and no live order: the former test read a real
+// key file and placed a real order. Standard tests must need neither
+// credentials nor network and execute no orders (task 01). Signing is
+// proven against a local mock that requires the auth headers.
+
 import (
-	"fmt"
-	"github.com/DawnKosmos/bybit-go5/models"
-	"os"
-	"strings"
 	"testing"
+
+	"github.com/DawnKosmos/bybit-go5/models"
 )
 
-func TestAuthentification(t *testing.T) {
-	by, err := os.ReadFile("api_key_live.txt")
-	if err != nil {
-		t.FailNow()
-	}
-	bb := strings.Split(string(by), " ")
-
-	client, err := New(nil, URL, &Account{
-		PublicKey: bb[0],
-		SecretKey: bb[1],
-	}, true)
-	if err != nil {
-		t.FailNow()
-	}
-
-	resp, err := client.PlaceOrder(models.PlaceOrderRequest{
+func TestAuthentificationMockPostOrderCreate(t *testing.T) {
+	c := mockClient(t, mockBybitServer(t))
+	resp, err := c.PostOrderCreate(models.PostOrderCreateRequest{
 		Category:  "linear",
 		Symbol:    "BTCUSDT",
 		Side:      "Buy",
 		OrderType: "Limit",
-		Qty:       "0.00111111",
+		Qty:       "0.001",
 		Price:     "22000.12",
 	})
-
-	fmt.Println(resp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.OrderId != "mock-order-1" {
+		t.Fatalf("orderId=%q want mock-order-1", resp.OrderId)
+	}
 }

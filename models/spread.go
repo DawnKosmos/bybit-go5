@@ -70,14 +70,8 @@ type GetSpreadOrderbookRequest struct {
 
 type GetSpreadOrderbookResponse struct {
 	S string `json:"s"` // Spread combination symbol name
-	B []struct {
-		B0 string `json:"b[0]"` // Bid price
-		B1 string `json:"b[1]"` // Bid size
-	} `json:"b"`
-	A []struct {
-		A0 string `json:"a[0]"` // Ask price
-		A1 string `json:"a[1]"` // Ask size
-	} `json:"a"`
+	B [][]string `json:"b"`
+	A [][]string `json:"a"`
 	Ts int64 `json:"ts"` // The timestamp (ms) that the system generates the data
 	U int64 `json:"u"` // Update ID. Is always in sequence. Corresponds to `u` in the 25-level [WebSocket orderbook stream](https://bybit-exchange.github.io/docs/v5/spread/websocket/public/orderbook)
 	Seq int64 `json:"seq"` // Cross sequence

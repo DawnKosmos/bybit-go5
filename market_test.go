@@ -1,28 +1,34 @@
 package bybit
 
+// WHY a local mock: the former test called the live Bybit API. Standard
+// tests must be offline and deterministic (task 01).
+
 import (
-	"fmt"
-	"github.com/DawnKosmos/bybit-go5/models"
 	"testing"
+
+	"github.com/DawnKosmos/bybit-go5/models"
 )
 
-func TestClient_GetKline(t *testing.T) {
-	cl, err := New(nil, URL, nil, false)
-	Fail(err, t)
-	res, err := cl.GetOrderbook(models.GetOrderbookRequest{
+func TestClient_GetMarketOrderbookMock(t *testing.T) {
+	srv := mockBybitServer(t)
+	cl, err := New(nil, srv.URL, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := cl.GetMarketOrderbook(models.GetMarketOrderbookRequest{
 		Category: "spot",
 		Symbol:   "BTCUSDT",
 		Limit:    50,
 	})
-	Fail(err, t)
-
-	fmt.Println(res)
-
-}
-
-func Fail(err error, t *testing.T) {
 	if err != nil {
-		fmt.Println(err)
-		t.FailNow()
+		t.Fatal(err)
+	}
+	if res.S != "BTCUSDT" {
+		t.Fatalf("symbol=%q want BTCUSDT", res.S)
+	}
+	// WHY assert the row shape: the documented payload is
+	// [["price","size"],...]; decoding it must not lose the levels (09).
+	if len(res.B) != 1 || len(res.B[0]) != 2 || res.B[0][0] != "100" || res.B[0][1] != "1" {
+		t.Fatalf("bids=%v want [[100 1]]", res.B)
 	}
 }

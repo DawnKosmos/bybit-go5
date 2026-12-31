@@ -1,0 +1,238 @@
+package app
+
+import (
+	"encoding/json"
+	"fmt"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/DawnKosmos/bybit-go5/marketdata/domain"
+)
+
+// handleMaintenanceGet reports local, redacted findings for a capability.
+func (s *Service) handleMaintenanceGet(actor Actor, params map[string]any) (any, *domain.AppError) {
+	capID := paramString(params, "capabilityId")
+	if capID == "" {
+		return nil, domain.InvalidInput("capabilityId", "required")
+	}
+	// Pinned inventory evidence lives in providers/bybit; app reads the
+	// local maintenance reports without contacting any provider.
+	reports := []MaintenanceReport{}
+	if s.Maintenance != nil {
+		var err error
+		reports, err = s.Maintenance.MaintenanceReports(capID)
+		if err != nil {
+			return nil, &domain.AppError{Code: domain.ErrStorageBlocked, Message: err.Error(), Retryable: true}
+		}
+	}
+	return MaintenanceGetResult{CapabilityID: capID, Reports: reports}, nil
+}
+
+type MaintenanceGetResult struct {
+	CapabilityID string              `json:"capabilityId"`
+	Reports      []MaintenanceReport `json:"reports"`
+}
+
+// redactSecrets masks credential-like substrings before any persistence
+// or echo (07/E7: no token, even inside a diagnostic description).
+func redactSecrets(s string) string {
+	re := regexp.MustCompile(`(?i)(bearer\s+|api[_-]?key\s*[=:]\s*|token\s*[=:]\s*)\S+`)
+	return re.ReplaceAllString(s, "$1***REDACTED***")
+}
+
+func (s *Service) handleMaintenanceReport(actor Actor, params map[string]any) (any, *domain.AppError) {
+	if s.Maintenance == nil {
+		return nil, domain.Unavailable("maintenance_report (no maintenance store)")
+	}
+	idem := paramString(params, "idempotencyKey")
+	rep := MaintenanceReport{
+		ID: "mrep_" + PayloadHash("maintenance", actor.ID, idem), CapabilityID: paramString(params, "capabilityId"),
+		EvidenceIDs: paramStringList(params, "evidenceIds"), Classification: paramString(params, "classification"),
+		Description: redactSecrets(paramString(params, "description")), ActorID: actor.ID, IdempotencyKey: idem,
+	}
+	if err := s.Maintenance.SaveMaintenanceReport(rep); err != nil {
+		if strings.Contains(err.Error(), "UNIQUE constraint") {
+			return nil, &domain.AppError{Code: domain.ErrKeyReuse, Message: "idempotency key reused with different payload"}
+		}
+		return nil, &domain.AppError{Code: domain.ErrStorageBlocked, Message: err.Error(), Retryable: true}
+	}
+	return rep, nil
+}
+
+func (s *Service) handleAuditList(actor Actor, params map[string]any) (any, *domain.AppError) {
+	if s.Audit == nil {
+		return nil, domain.Unavailable("audit_list (no audit log configured)")
+	}
+	f := AuditFilter{ActorID: paramString(params, "actorId"), OperationID: paramString(params, "operationId")}
+	if r, err := paramRange(params); err == nil {
+		f.Start, f.End = r.Start, r.End
+	}
+	f.Limit = int(paramInt(params, "limit"))
+	if f.Limit == 0 {
+		f.Limit = 25
+	}
+	if f.Limit > 100 {
+		return nil, domain.InvalidInput("limit", "limit max 100")
+	}
+	if cur := paramString(params, "cursor"); cur != "" {
+		c, err := decodeCursor(cur)
+		if err != nil || c.Hash != cursorBinding(actor.ID, "audit", fmt.Sprint(f)) {
+			return nil, domain.Forbidden("cursor not bound to this actor/filter")
+		}
+		f.Offset = c.Offset
+	}
+	entries, err := s.Audit.AuditList(f)
+	if err != nil {
+		return nil, &domain.AppError{Code: domain.ErrStorageBlocked, Message: err.Error(), Retryable: true}
+	}
+	res := AuditResult{Items: entries, TotalEligible: len(entries) + f.Offset}
+	if len(entries) == f.Limit {
+		res.NextCursor = encodeCursor(f.Offset+len(entries), cursorBinding(actor.ID, "audit", fmt.Sprint(f)))
+	}
+	return res, nil
+}
+
+type AuditResult struct {
+	Items         []AuditEntry `json:"items"`
+	TotalEligible int          `json:"totalEligible"`
+	NextCursor    string       `json:"nextCursor,omitempty"`
+}
+
+// handleDeletePreview computes transitive children, pins and blocked
+// units without deleting anything (02 deletion step 1, 09 R3).
+func (s *Service) handleDeletePreview(actor Actor, params map[string]any) (any, *domain.AppError) {
+	if s.DeletePlans == nil {
+		return nil, domain.Unavailable("delete_preview (no delete journal configured)")
+	}
+	ids := paramStringList(params, "objectIds")
+	if len(ids) == 0 || len(ids) > 100 {
+		return nil, domain.InvalidInput("objectIds", "1-100 objectIds required")
+	}
+	expectedRaw, _ := params["expectedVersions"].([]any)
+	if len(expectedRaw) != len(ids) {
+		return nil, domain.InvalidInput("expectedVersions", "must match objectIds length")
+	}
+	expected := map[string]int{}
+	for i, e := range expectedRaw {
+		switch n := e.(type) {
+		case float64:
+			expected[ids[i]] = int(n)
+		case int:
+			expected[ids[i]] = n
+		default:
+			return nil, domain.InvalidInput("expectedVersions", "integer versions required")
+		}
+	}
+	plan := DeletePlan{
+		ID: domain.NewID("dplan"), ActorID: actor.ID, ObjectIDs: ids,
+		ExpectedVers: expected, Children: []string{}, Pins: []string{}, Blocked: []string{},
+		OperatorChannelRequired: true,
+	}
+	for _, id := range ids {
+		kids, err := s.DeletePlans.ChildrenOf(id)
+		if err != nil {
+			return nil, &domain.AppError{Code: domain.ErrStorageBlocked, Message: err.Error(), Retryable: true}
+		}
+		plan.Children = append(plan.Children, kids...)
+		// WHY PinsForObject: pins are held on logical snapshot IDs
+		// (02), while delete_preview names object hashes; a pinned
+		// snapshot makes all its manifest objects undeletable.
+		pins, err := s.DeletePlans.PinsForObject(id)
+		if err != nil {
+			return nil, &domain.AppError{Code: domain.ErrStorageBlocked, Message: err.Error(), Retryable: true}
+		}
+		plan.Pins = append(plan.Pins, pins...)
+		if len(kids) > 0 {
+			plan.Blocked = append(plan.Blocked, id+":referenced-by-children")
+		}
+		if len(pins) > 0 {
+			plan.Blocked = append(plan.Blocked, id+":pinned")
+		}
+		if expected[id] != 1 {
+			plan.Blocked = append(plan.Blocked, id+":version-mismatch")
+		}
+		// WHY existence check (Befund B5): an invented object ID must
+		// fail closed with NOT_FOUND, not yield a plausible 0-byte
+		// deletion plan with "Blockiert: keine".
+		nbytes, exists, err := s.DeletePlans.ObjectBytes(id)
+		if err != nil {
+			return nil, &domain.AppError{Code: domain.ErrStorageBlocked, Message: err.Error(), Retryable: true}
+		}
+		if !exists {
+			return nil, &domain.AppError{Code: domain.ErrNotFound, Message: "object not found: " + id}
+		}
+		plan.LogicalBytes += nbytes
+		if len(plan.Blocked) == 0 {
+			plan.Freeable += nbytes
+		}
+	}
+	plan.ExpiresAt = s.Clock.Now().Add(5 * time.Minute) // 03: 5-min plan TTL
+	plan.PlanHash = PayloadHash("delete_preview", plan.ID, canonicalJSON(plan.ObjectIDs), canonicalJSON(plan.ExpectedVers),
+		fmt.Sprint(plan.Blocked), fmt.Sprint(plan.Pins), domain.FormatUTC(plan.ExpiresAt))
+	if err := s.DeletePlans.SaveDeletePlan(plan); err != nil {
+		return nil, &domain.AppError{Code: domain.ErrStorageBlocked, Message: err.Error(), Retryable: true}
+	}
+	return plan, nil
+}
+
+// handleDeleteConfirm consumes a single-use operator approval bound to
+// the exact plan hash, tombstones the catalog entry and journals the
+// removal. WHY gated: 09 R3 forbids a data-channel actor issuing its
+// own approval; without an independent operator check it stays locked.
+func (s *Service) handleDeleteConfirm(actor Actor, params map[string]any) (any, *domain.AppError) {
+	if s.DeletePlans == nil {
+		return nil, domain.Unavailable("delete_confirm (no delete journal configured)")
+	}
+	if s.OperatorCheck == nil {
+		return nil, domain.Unavailable("delete_confirm (independent operator channel not configured, 09 R3)")
+	}
+	planID := paramString(params, "planId")
+	planHash := paramString(params, "planHash")
+	approvalID := paramString(params, "approvalId")
+	plan, found, err := s.DeletePlans.GetDeletePlan(planID)
+	if err != nil {
+		return nil, &domain.AppError{Code: domain.ErrStorageBlocked, Message: err.Error(), Retryable: true}
+	}
+	if !found {
+		return nil, &domain.AppError{Code: domain.ErrNotFound, Message: "delete plan not found: " + planID}
+	}
+	if plan.ActorID != actor.ID {
+		return nil, domain.Forbidden("delete plan belongs to another actor")
+	}
+	if plan.PlanHash != planHash {
+		return nil, &domain.AppError{Code: domain.ErrStalePlan, Message: "delete plan hash mismatch"}
+	}
+	if s.Clock.Now().After(plan.ExpiresAt) {
+		return nil, &domain.AppError{Code: domain.ErrExpired, Message: "delete plan expired"}
+	}
+	if !s.OperatorCheck(approvalID, planID, planHash, s.Clock.Now()) {
+		return nil, domain.Forbidden("approval not issued by independent operator channel")
+	}
+	opID, err := s.DeletePlans.ConsumeApproval(approvalID, planID, planHash, actor.ID)
+	if err != nil {
+		return nil, &domain.AppError{Code: domain.ErrInvalidState, Message: err.Error()}
+	}
+	journalID := "del_" + domain.NewID("log")
+	if err := s.DeletePlans.AppendDeleteJournal(journalID, planID, actor.ID, opID,
+		string(mustJSON(plan.ObjectIDs)), "TOMBSTONED"); err != nil {
+		return nil, &domain.AppError{Code: domain.ErrStorageBlocked, Message: err.Error(), Retryable: true}
+	}
+	for _, id := range plan.ObjectIDs {
+		if err := s.DeletePlans.TombstoneObject(id); err != nil {
+			return nil, &domain.AppError{Code: domain.ErrStorageBlocked, Message: err.Error(), Retryable: true}
+		}
+	}
+	return DeleteConfirmResult{JournalID: journalID, Tombstoned: len(plan.ObjectIDs), State: "TOMBSTONED"}, nil
+}
+
+type DeleteConfirmResult struct {
+	JournalID  string `json:"journalId"`
+	Tombstoned int    `json:"tombstoned"`
+	State      string `json:"state"`
+}
+
+func mustJSON(v any) []byte {
+	b, _ := json.Marshal(v)
+	return b
+}

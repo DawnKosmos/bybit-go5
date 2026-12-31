@@ -83,7 +83,9 @@ func New(cfg Config) *Stream {
 func (s *Stream) start() error {
 	//resets trackers
 	s.setIsConnected(false)
+	s.mu.Lock()
 	s.heartCancel = make(chan bool)
+	s.mu.Unlock()
 	for i := 0; i < MAXTRYTIMES; i++ {
 		conn, err := s.connect()
 		if err != nil {
@@ -94,11 +96,15 @@ func (s *Stream) start() error {
 			continue
 		}
 
+		// WHY under mu: Send/Read/reconnect snapshot conn and disconnect
+		// concurrently; unsynchronized assignment races those readers.
+		s.mu.Lock()
 		s.conn = conn
 		s.disconnect = make(chan struct{})
+		s.mu.Unlock()
 		break
 	}
-	if s.conn == nil {
+	if s.currentConn() == nil {
 		return errors.New("connection failed")
 	}
 	log.Println("Connected")
@@ -139,13 +145,25 @@ func (s *Stream) Send(request any) (err error) {
 		}
 	}()
 
-	if !s.isConnected {
+	// WHY snapshot-then-write: the lock must never be held during the
+	// network write (a slow peer would block Read/reconnect state
+	// updates); a snapshot conn stays valid for this one write even if
+	// reconnect swaps s.conn meanwhile.
+	conn := s.currentConn()
+	if !s.IsConnected() || conn == nil {
 		return errors.New("not Connected")
 	}
 	if s.debugMode {
 		log.Println("Request:", request)
 	}
-	return wsjson.Write(s.ctx, s.conn, request) //Send Request As Json
+	return wsjson.Write(s.ctx, conn, request) //Send Request As Json
+}
+
+// currentConn snapshots the active connection under mu.
+func (s *Stream) currentConn() *websocket.Conn {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.conn
 }
 
 // Filter Message Type
@@ -162,15 +180,24 @@ func (s *Stream) Read() {
 		ctx, cancel := context.WithTimeout(s.ctx, 30*time.Second)
 		defer cancel()
 	*/
+	conn := s.currentConn()
+	if conn == nil {
+		return
+	}
 	for {
-		_, data, err := s.conn.Read(s.ctx)
+		_, data, err := conn.Read(s.ctx)
 
 		if err != nil {
 			if s.debugMode {
 				log.Println(err)
 			}
 			if s.autoReconnect {
-				close(s.disconnect) // reconnect attempts here after 1 seconds
+				s.mu.Lock()
+				dch := s.disconnect
+				s.mu.Unlock()
+				if dch != nil {
+					close(dch) // reconnect attempts here after 1 seconds
+				}
 			}
 			break
 		}
@@ -220,7 +247,12 @@ func StoreFunc[T any](sm *sync.Map, debug bool, key string, fn func(*T)) {
 }
 
 func (s *Stream) GetSubscriptions() (o []string) {
-	for v, _ := range s.subscriptions {
+	// WHY RLock: manageSubscription (Read goroutine) writes this map
+	// while resubscribe/GetSubscriptions read it; unsynchronized map
+	// access is a fatal concurrent-map crash, not just a data race.
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for v := range s.subscriptions {
 		o = append(o, v)
 	}
 	return o

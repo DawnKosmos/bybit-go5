@@ -105,35 +105,6 @@ type GetMarketInstrumentsInfoRequest struct {
 	Cursor string `url:"cursor,omitempty"` // Cursor. Use the `nextPageCursor` token from the response to retrieve the next page of the result set
 }
 
-// GetMarketInstrumentsInfo response for category: spot
-type GetMarketInstrumentsInfoSpotResponse struct {
-	Category string `json:"category"` // Product type
-	List []struct {
-		Symbol string `json:"symbol"` // Symbol name
-		BaseCoin string `json:"baseCoin"` // Base coin
-		QuoteCoin string `json:"quoteCoin"` // Quote coin
-		Innovation string `json:"innovation"` // Whether or not this is an <a href="https://blog.bybit.com/en-us/post/bybit-innovation-zone-blt055db8d22a445fa6/">innovation zone token</a>. <code>0</code>: false, <code>1</code>: true
-		Status string `json:"status"` // Instrument status
-		MarginTrading string `json:"marginTrading"` // Margin trade symbol or not This is to identify if the symbol support margin trading under different account modes You may find some symbols not supporting margin buy or margin sell, so you need to go to <a href="/v5/account/collateral-info">Collateral Info (UTA)</a> to check if that coin is borrowable
-		StTag string `json:"stTag"` // Whether or not it has an <a href="https://www.bybit.com/en/help-center/article/Bybit-Special-Treatment-ST-Label-Management-Rules">special treatment label</a>. <code>0</code>: false, <code>1</code>: true
-		LotSizeFilter struct {
-			BasePrecision string `json:"basePrecision"` // The precision of base coin
-			QuotePrecision string `json:"quotePrecision"` // The precision of quote coin
-			MinOrderQty string `json:"minOrderQty"` // Minimum order quantity
-			MaxOrderQty string `json:"maxOrderQty"` // Maximum order quantity
-			MinOrderAmt string `json:"minOrderAmt"` // Minimum order amount
-			MaxOrderAmt string `json:"maxOrderAmt"` // Maximum order amount
-		} `json:"lotSizeFilter"`
-		PriceFilter struct {
-			TickSize string `json:"tickSize"` // The step to increase/reduce order price
-		} `json:"priceFilter"`
-		RiskParameters struct {
-			PriceLimitRatioX string `json:"priceLimitRatioX"` // Ratio X
-			PriceLimitRatioY string `json:"priceLimitRatioY"` // Ratio Y
-		} `json:"riskParameters"`
-	} `json:"list"`
-}
-
 // GetMarketInstrumentsInfo response for category: linear
 type GetMarketInstrumentsInfoLinearResponse struct {
 	Category string `json:"category"` // Product type
@@ -215,6 +186,35 @@ type GetMarketInstrumentsInfoOptionResponse struct {
 			QtyStep string `json:"qtyStep"` // The step to increase/reduce order quantity
 		} `json:"lotSizeFilter"`
 		DisplayName string `json:"displayName"` // The option name displayed in the Web or App
+	} `json:"list"`
+}
+
+// GetMarketInstrumentsInfo response for category: spot
+type GetMarketInstrumentsInfoSpotResponse struct {
+	Category string `json:"category"` // Product type
+	List []struct {
+		Symbol string `json:"symbol"` // Symbol name
+		BaseCoin string `json:"baseCoin"` // Base coin
+		QuoteCoin string `json:"quoteCoin"` // Quote coin
+		Innovation string `json:"innovation"` // Whether or not this is an <a href="https://blog.bybit.com/en-us/post/bybit-innovation-zone-blt055db8d22a445fa6/">innovation zone token</a>. <code>0</code>: false, <code>1</code>: true
+		Status string `json:"status"` // Instrument status
+		MarginTrading string `json:"marginTrading"` // Margin trade symbol or not This is to identify if the symbol support margin trading under different account modes You may find some symbols not supporting margin buy or margin sell, so you need to go to <a href="/v5/account/collateral-info">Collateral Info (UTA)</a> to check if that coin is borrowable
+		StTag string `json:"stTag"` // Whether or not it has an <a href="https://www.bybit.com/en/help-center/article/Bybit-Special-Treatment-ST-Label-Management-Rules">special treatment label</a>. <code>0</code>: false, <code>1</code>: true
+		LotSizeFilter struct {
+			BasePrecision string `json:"basePrecision"` // The precision of base coin
+			QuotePrecision string `json:"quotePrecision"` // The precision of quote coin
+			MinOrderQty string `json:"minOrderQty"` // Minimum order quantity
+			MaxOrderQty string `json:"maxOrderQty"` // Maximum order quantity
+			MinOrderAmt string `json:"minOrderAmt"` // Minimum order amount
+			MaxOrderAmt string `json:"maxOrderAmt"` // Maximum order amount
+		} `json:"lotSizeFilter"`
+		PriceFilter struct {
+			TickSize string `json:"tickSize"` // The step to increase/reduce order price
+		} `json:"priceFilter"`
+		RiskParameters struct {
+			PriceLimitRatioX string `json:"priceLimitRatioX"` // Ratio X
+			PriceLimitRatioY string `json:"priceLimitRatioY"` // Ratio Y
+		} `json:"riskParameters"`
 	} `json:"list"`
 }
 
@@ -301,14 +301,8 @@ type GetMarketOrderbookRequest struct {
 
 type GetMarketOrderbookResponse struct {
 	S string `json:"s"` // Symbol name
-	B []struct {
-		B0 string `json:"b[0]"` // Bid price
-		B1 string `json:"b[1]"` // Bid size
-	} `json:"b"`
-	A []struct {
-		A0 string `json:"a[0]"` // Ask price
-		A1 string `json:"a[1]"` // Ask size
-	} `json:"a"`
+	B [][]string `json:"b"`
+	A [][]string `json:"a"`
 	Ts int64 `json:"ts"` // The timestamp (ms) that the system generates the data
 	U int64 `json:"u"` // Update ID, is always in sequence For contract, corresponds to `u` in the 500-level [WebSocket orderbook stream](https://bybit-exchange.github.io/docs/v5/websocket/public/orderbook) For spot, corresponds to `u` in the 200-level [WebSocket orderbook stream](https://bybit-exchange.github.io/docs/v5/websocket/public/orderbook)
 	Seq int64 `json:"seq"` // Cross sequence You can use this field to compare different levels orderbook data, and for the smaller seq, then it means the data is generated earlier.
@@ -402,6 +396,40 @@ type GetMarketTickersRequest struct {
 	ExpDate string `url:"expDate,omitempty"` // Expiry date. e.g., 25DEC22. Apply to `option` **only**
 }
 
+// GetMarketTickers response for category: linear
+type GetMarketTickersLinearResponse struct {
+	Category string `json:"category"` // Product type
+	List []struct {
+		Symbol string `json:"symbol"` // Symbol name
+		LastPrice string `json:"lastPrice"` // Last price
+		IndexPrice string `json:"indexPrice"` // Index price
+		MarkPrice string `json:"markPrice"` // Mark price
+		PrevPrice24h string `json:"prevPrice24h"` // Market price 24 hours ago
+		Price24hPcnt string `json:"price24hPcnt"` // Percentage change of market price relative to 24h
+		HighPrice24h string `json:"highPrice24h"` // The highest price in the last 24 hours
+		LowPrice24h string `json:"lowPrice24h"` // The lowest price in the last 24 hours
+		PrevPrice1h string `json:"prevPrice1h"` // Market price an hour ago
+		OpenInterest string `json:"openInterest"` // Open interest size
+		OpenInterestValue string `json:"openInterestValue"` // Open interest value
+		Turnover24h string `json:"turnover24h"` // Turnover for 24h
+		Volume24h string `json:"volume24h"` // Volume for 24h
+		FundingRate string `json:"fundingRate"` // Funding rate
+		NextFundingTime string `json:"nextFundingTime"` // Next funding time (ms)
+		PredictedDeliveryPrice string `json:"predictedDeliveryPrice"` // Predicated delivery price. It has a value 30 mins before delivery
+		BasisRate string `json:"basisRate"` // Basis rate
+		Basis string `json:"basis"` // Basis
+		DeliveryFeeRate string `json:"deliveryFeeRate"` // Delivery fee rate
+		DeliveryTime string `json:"deliveryTime"` // Delivery timestamp (ms), applicable to expiry futures only
+		Ask1Size string `json:"ask1Size"` // Best ask size
+		Bid1Price string `json:"bid1Price"` // Best bid price
+		Ask1Price string `json:"ask1Price"` // Best ask price
+		Bid1Size string `json:"bid1Size"` // Best bid size
+		PreOpenPrice string `json:"preOpenPrice"` // Estimated pre-market contract open price Meaningless once the market opens
+		PreQty string `json:"preQty"` // Estimated pre-market contract open qty The value is meaningless once the market opens
+		CurPreListingPhase string `json:"curPreListingPhase"` // The current pre-market contract phase
+	} `json:"list"`
+}
+
 // GetMarketTickers response for category: option
 type GetMarketTickersOptionResponse struct {
 	Category string `json:"category"` // Product type
@@ -451,40 +479,6 @@ type GetMarketTickersSpotResponse struct {
 		Turnover24h string `json:"turnover24h"` // Turnover for 24h
 		Volume24h string `json:"volume24h"` // Volume for 24h
 		UsdIndexPrice string `json:"usdIndexPrice"` // USD index price used to calculate USD value of the assets in Unified account non-collateral margin coin returns "" Only those trading pairs like "XXX/USDT" or "XXX/USDC" have the value
-	} `json:"list"`
-}
-
-// GetMarketTickers response for category: linear
-type GetMarketTickersLinearResponse struct {
-	Category string `json:"category"` // Product type
-	List []struct {
-		Symbol string `json:"symbol"` // Symbol name
-		LastPrice string `json:"lastPrice"` // Last price
-		IndexPrice string `json:"indexPrice"` // Index price
-		MarkPrice string `json:"markPrice"` // Mark price
-		PrevPrice24h string `json:"prevPrice24h"` // Market price 24 hours ago
-		Price24hPcnt string `json:"price24hPcnt"` // Percentage change of market price relative to 24h
-		HighPrice24h string `json:"highPrice24h"` // The highest price in the last 24 hours
-		LowPrice24h string `json:"lowPrice24h"` // The lowest price in the last 24 hours
-		PrevPrice1h string `json:"prevPrice1h"` // Market price an hour ago
-		OpenInterest string `json:"openInterest"` // Open interest size
-		OpenInterestValue string `json:"openInterestValue"` // Open interest value
-		Turnover24h string `json:"turnover24h"` // Turnover for 24h
-		Volume24h string `json:"volume24h"` // Volume for 24h
-		FundingRate string `json:"fundingRate"` // Funding rate
-		NextFundingTime string `json:"nextFundingTime"` // Next funding time (ms)
-		PredictedDeliveryPrice string `json:"predictedDeliveryPrice"` // Predicated delivery price. It has a value 30 mins before delivery
-		BasisRate string `json:"basisRate"` // Basis rate
-		Basis string `json:"basis"` // Basis
-		DeliveryFeeRate string `json:"deliveryFeeRate"` // Delivery fee rate
-		DeliveryTime string `json:"deliveryTime"` // Delivery timestamp (ms), applicable to expiry futures only
-		Ask1Size string `json:"ask1Size"` // Best ask size
-		Bid1Price string `json:"bid1Price"` // Best bid price
-		Ask1Price string `json:"ask1Price"` // Best ask price
-		Bid1Size string `json:"bid1Size"` // Best bid size
-		PreOpenPrice string `json:"preOpenPrice"` // Estimated pre-market contract open price Meaningless once the market opens
-		PreQty string `json:"preQty"` // Estimated pre-market contract open qty The value is meaningless once the market opens
-		CurPreListingPhase string `json:"curPreListingPhase"` // The current pre-market contract phase
 	} `json:"list"`
 }
 

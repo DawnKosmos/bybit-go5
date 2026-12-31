@@ -1,0 +1,160 @@
+@import 'tailwindcss';
+
+/* Semantic tokens (05): graphite surfaces, tabular figures, turquoise
+   active, amber uncertainty, red errors. Same tokens in both themes. */
+:root,
+[data-theme='dark'] {
+  --bg: #15181b;
+  --surface: #1d2227;
+  --surface-2: #252b31;
+  --line: #323940;
+  --text: #e8edf0;
+  --text-dim: #9aa7b0;
+  --active: #2dd4bf;
+  --amber: #f0b429;
+  --red: #ef6461;
+  --positive: #45c486;
+  --negative: #e06c75;
+  --focus: #2dd4bf;
+}
+[data-theme='light'] {
+  --bg: #f3f5f6;
+  --surface: #ffffff;
+  --surface-2: #e9eef1;
+  --line: #cbd4da;
+  --text: #192126;
+  --text-dim: #53636d;
+  --active: #0d9488;
+  --amber: #b45309;
+  --red: #b91c1c;
+  --positive: #15803d;
+  --negative: #b91c1c;
+  --focus: #0d9488;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); }
+body { font: 13px/1.45 ui-sans-serif, system-ui, -apple-system, sans-serif; }
+.tabular { font-variant-numeric: tabular-nums; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
+.md-shell { display: grid; grid-template-columns: 216px minmax(0, 1fr) 320px; grid-template-rows: auto 1fr auto; height: 100%; gap: 8px; padding: 8px; }
+.md-nav, .md-main, .md-inspector, .md-top, .md-jobs { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
+.md-nav { grid-row: 1 / 4; padding: 8px; overflow: auto; }
+/* WHY column+nowrap: the provider-only top row (plan §4) stays stable
+   at every window width after the range picker moved into the InfoCard. */
+.md-top { grid-column: 2 / 4; padding: 8px 12px; display: flex; flex-direction: column; flex-wrap: nowrap; gap: 8px; align-items: stretch; }
+.md-top-row { display: flex; gap: 12px; align-items: center; }
+.md-main { grid-column: 2; overflow: auto; padding: 12px; min-width: 0; min-height: 0; }
+.md-inspector { grid-column: 3; overflow: auto; padding: 12px; }
+/* WHY bounded footer (Sebastian screenshot, 2026-12-29): the expanded
+   job bar previously overflowed the viewport and its rows were clipped
+   at the bottom edge, unreadable. Cap its height and scroll inside the
+   footer itself; min-height:0 on the main row lets the grid shrink the
+   main area instead of pushing the footer out of the window. */
+.md-jobs { grid-column: 2 / 4; max-height: 48vh; overflow: auto; padding: 8px; }
+.md-btn { background: var(--surface-2); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 4px 10px; cursor: pointer; }
+.md-btn[aria-current='page'] { border-color: var(--active); color: var(--active); }
+.md-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.md-label { color: var(--text-dim); font-size: 11px; letter-spacing: 0.03em; text-transform: uppercase; }
+.md-value { color: var(--text); }
+.md-warn { color: var(--amber); }
+.md-err { color: var(--red); }
+.md-table { width: 100%; border-collapse: collapse; }
+.md-table th, .md-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+.md-table th { color: var(--text-dim); font-weight: 500; font-size: 11px; text-transform: uppercase; }
+.md-hatch { background: repeating-linear-gradient(45deg, transparent, transparent 6px, var(--line) 6px, var(--line) 8px); }
+/* Accordion (infocard plan): row stays visible, panel expands below it.
+   0fr->1fr keeps the transition GPU-light and clips content while closed;
+   prefers-reduced-motion above disables the animation globally. */
+.md-acc-panel { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 180ms ease; }
+.md-acc-item.md-acc-open > .md-acc-panel { grid-template-rows: 1fr; }
+.md-acc-inner { min-height: 0; overflow: hidden; }
+.md-skel { background: var(--surface-2); border-radius: 3px; position: relative; overflow: hidden; }
+.md-skel::after {
+  content: ''; position: absolute; inset: 0;
+  background: linear-gradient(90deg, transparent, var(--line), transparent);
+  transform: translateX(-100%); animation: md-shimmer 1.2s infinite;
+}
+@keyframes md-shimmer { to { transform: translateX(100%); } }
+@media (max-width: 1280px) {
+  .md-shell { grid-template-columns: 200px minmax(0, 1fr); }
+  .md-inspector { position: fixed; right: 0; top: 0; bottom: 0; width: 320px; z-index: 20; box-shadow: -8px 0 24px #0008; }
+  .md-top { grid-column: 2; }
+  .md-jobs { grid-column: 2; }
+}
+/* WHY B1: the 800px viewport previously used the 1280px two-column
+   layout (200px nav + ~574px main) and overflowed the main area
+   (scrollWidth 681/clientWidth 574). The single-column breakpoint
+   must cover 800px, so it sits at 960px rather than 768px. Every
+   shell child gets min-width:0 so wide tables/selects scroll inside
+   their own container instead of pushing the main column wider. */
+@media (max-width: 960px) {
+  .md-shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto 1fr auto; }
+  .md-nav { grid-row: 1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; overflow-x: hidden; }
+  .md-nav .md-btn { width: 100%; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .md-top, .md-main, .md-jobs { grid-column: 1; min-width: 0; overflow-x: hidden; }
+  .md-main { grid-row: 3; }
+  .md-main > *, .md-top > *, .md-jobs > * { min-width: 0; max-width: 100%; }
+  .md-main div[style*="display: flex"], .md-top div[style*="display: flex"] { flex-wrap: wrap; }
+  .md-main select, .md-top select, .md-main input, .md-jobs select {
+    max-width: 100%; min-width: 0;
+  }
+}
+@media (max-width: 1280px) { .md-desktop-inspector { display: none; } }
+@media (min-width: 1281px) { .md-top { grid-column: 2 / 4; } }
+
+.md-context-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.md-help {
+  position: relative;
+  display: inline-flex;
+  vertical-align: middle;
+}
+.md-help-trigger {
+  anchor-name: var(--help-anchor);
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--active);
+  cursor: pointer;
+  font: 600 12px/1 system-ui, sans-serif;
+}
+.md-help-trigger:hover, .md-help-trigger:focus-visible {
+  border-color: var(--active);
+}
+.md-help-panel {
+  position: fixed;
+  position-anchor: var(--help-anchor);
+  position-area: block-end span-inline-end;
+  position-try-fallbacks: flip-inline, flip-block, flip-block flip-inline;
+  inset: auto;
+  margin: 0;
+  width: min(320px, calc(100vw - 24px));
+  max-height: min(240px, 70dvh);
+  overflow: auto;
+  box-sizing: border-box;
+  padding: 12px 14px;
+  color: var(--text);
+  background: var(--surface-2);
+  border: 1px solid var(--active);
+  border-radius: 6px;
+  box-shadow: 0 8px 24px #0005;
+  white-space: normal;
+  text-transform: none;
+  text-align: left;
+  font: 13px/1.5 system-ui, sans-serif;
+}
+.md-help-panel strong { display: block; margin-bottom: 4px; }
+.md-chart-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; }
